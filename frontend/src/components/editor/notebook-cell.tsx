@@ -54,6 +54,7 @@ import { cn } from "@/utils/cn";
 import {
   useCellData,
   useCellHandle,
+  useCellIds,
   useCellRuntime,
 } from "../../core/cells/cells";
 import { type CellActions, useCellActions } from "../../core/cells/actions";
@@ -344,6 +345,7 @@ const ReadonlyCellComponent = forwardRef(
         className={className}
         {...cellDomProps(cellId, cellData.name)}
       >
+        <CellNumber cellId={cellId} />
         <OutputArea
           allowExpand={false}
           forceExpand={true}
@@ -647,6 +649,7 @@ const EditableCellComponent = ({
           ref={cellContainerRef}
           {...cellDomProps(cellId, cellData.name)}
         >
+          {!isPresenting && <CellNumber cellId={cellId} />}
           {!isPresenting && (
             <CellLeftSideActions cellId={cellId} actions={actions} />
           )}
@@ -804,6 +807,29 @@ const CellRightSideActions = memo(
 );
 
 CellRightSideActions.displayName = "CellRightSideActions";
+
+const CellNumber = memo((props: { cellId: CellId }) => {
+  const cellIds = useCellIds();
+  const cellIndex = cellIds.indexOf(props.cellId);
+
+  // Don't show cell number for invalid indices
+  if (cellIndex === -1) {
+    return null;
+  }
+
+  return (
+    <div
+      className="absolute left-[-80px] top-0 h-full flex items-start pt-3 z-10 print:hidden"
+      aria-label={`Cell ${cellIndex + 1}`}
+    >
+      <span className="text-xs text-muted-foreground font-mono select-none">
+        Cell {cellIndex + 1}
+      </span>
+    </div>
+  );
+});
+
+CellNumber.displayName = "CellNumber";
 
 const CellLeftSideActions = memo(
   (props: {
