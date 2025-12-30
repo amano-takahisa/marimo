@@ -123,7 +123,7 @@ const ResizableComponent = ({
           // which overflows narrow screens.
           presenting
             ? "w-(--content-width)"
-            : "min-h-[100px] px-11 pt-3 pb-6 min-w-[500px]",
+            : "min-h-[100px] px-16 pt-3 pb-6 min-w-[500px]",
         )}
         style={presenting ? undefined : style}
       >
