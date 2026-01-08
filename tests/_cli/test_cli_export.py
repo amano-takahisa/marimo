@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import inspect
 import json
 import shutil
@@ -26,6 +27,7 @@ from marimo._output.utils import uri_decode_component
 from marimo._schemas.export_options import WASMRuntimeConfig
 from marimo._session.state.serialize import get_session_cache_file
 from marimo._utils import async_path
+from marimo._utils.code import hash_code
 from marimo._utils.paths import marimo_package_path
 from marimo._utils.platform import is_windows
 from marimo._utils.scripts import read_pyproject_from_script
@@ -1302,6 +1304,73 @@ class TestExportMarkdown:
         p = _run_export("md", temp_marimo_file)
         _assert_success(p)
         snapshot(_get_snapshot_path("md", "markdown"), p.output)
+
+    @staticmethod
+    def test_export_markdown_with_cached_outputs(tmp_path: Path) -> None:
+        notebook = tmp_path / "notebook.py"
+        notebook.write_text(
+            "import marimo\n\napp = marimo.App()\n\n"
+            "@app.cell\ndef _():\n    1 + 2\n    return\n\n"
+            "if __name__ == '__main__':\n    app.run()\n",
+            encoding="utf-8",
+        )
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg" />'
+        encoded_svg = base64.b64encode(svg).decode("ascii")
+        cache = get_session_cache_file(notebook)
+        cache.parent.mkdir(parents=True)
+        cache.write_text(
+            json.dumps(
+                {
+                    "cells": [
+                        {
+                            "code_hash": hash_code("1 + 2"),
+                            "outputs": [
+                                {
+                                    "type": "data",
+                                    "data": {"text/plain": "cached output"},
+                                },
+                                {
+                                    "type": "data",
+                                    "data": {"image/svg+xml": encoded_svg},
+                                },
+                            ],
+                        },
+                        {
+                            "code_hash": hash_code("2 + 3"),
+                            "outputs": [
+                                {
+                                    "type": "data",
+                                    "data": {"text/plain": "stale output"},
+                                },
+                            ],
+                        },
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        default = _run_export("md", str(notebook))
+        _assert_success(default)
+        assert "cached output" not in default.output
+
+        stdout = _run_export("md", str(notebook), "--include-outputs")
+        _assert_success(stdout)
+        assert "cached output" in stdout.output
+        assert "stale output" not in stdout.output
+        assert f"data:image/svg+xml;base64,{encoded_svg}" in stdout.output
+
+        target = tmp_path / "export" / "notebook.qmd"
+        result = _run_export(
+            "md", str(notebook), "--include-outputs", "-o", str(target)
+        )
+        _assert_success(result)
+        markdown = target.read_text(encoding="utf-8")
+        assert "```{marimo .python" in markdown
+        assert "cached output" in markdown
+        (image,) = target.parent.glob("images/*.svg")
+        assert f"./images/{image.name}" in markdown
+        assert image.read_bytes() == svg
 
     @staticmethod
     def test_export_markdown_async(temp_async_marimo_file: str) -> None:

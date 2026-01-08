@@ -408,6 +408,10 @@ Example:
 Watch for changes and regenerate the script on modification:
 
     marimo export md notebook.py -o notebook.md --watch
+
+Include outputs from the session cache:
+
+    marimo export md notebook.py -o notebook.md --include-outputs
 """,
 )
 @click.option(
@@ -448,6 +452,12 @@ Watch for changes and regenerate the script on modification:
     default=False,
     help="Force overwrite of the output file if it already exists.",
 )
+@click.option(
+    "--include-outputs/--no-include-outputs",
+    default=False,
+    show_default=True,
+    help="Include cached cell outputs. Save images alongside file exports.",
+)
 @click.argument(
     "name",
     required=True,
@@ -460,6 +470,7 @@ def md(
     sandbox: bool | None,
     flavor: MarkdownFlavorName | None,
     force: bool,
+    include_outputs: bool,
 ) -> None:
     """
     Export a marimo notebook as a code fenced markdown document.
@@ -475,6 +486,7 @@ def md(
         return export_markdown(
             MarkdownFileExportRequest(
                 path=file_path,
+                include_outputs=include_outputs,
                 options=MarkdownExportOptions(
                     flavor=flavor,
                     filename=filename,

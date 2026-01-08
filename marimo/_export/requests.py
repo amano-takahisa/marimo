@@ -68,6 +68,7 @@ class ScriptExportRequest:
 class MarkdownExportRequest:
     notebook: NotebookSerialization
     options: MarkdownExportOptions
+    cell_outputs: Mapping[int, str] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -136,6 +137,7 @@ class ScriptFileExportRequest:
 class MarkdownFileExportRequest:
     path: MarimoPath
     options: MarkdownExportOptions
+    include_outputs: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)

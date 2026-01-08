@@ -68,6 +68,9 @@ class MdxMarkdownFlavor(MarkdownFlavor):
                 previous_was_markdown = False
 
                 yield self.render_code_cell(block)
+                if block.output:
+                    yield ""
+                    yield block.output
 
         return "\n".join(
             [
