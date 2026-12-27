@@ -396,6 +396,7 @@ export function useCellActionButtons({ cell, closePopover }: Props) {
                   placeholder={"cell name"}
                   value={name}
                   onEnterKey={() => openModal(null)}
+                  onEscapeKey={() => openModal(null)}
                   onChange={(newName) =>
                     edit((tx) => tx.setName(cellId, newName))
                   }
@@ -410,6 +411,7 @@ export function useCellActionButtons({ cell, closePopover }: Props) {
             value={name}
             onChange={(newName) => edit((tx) => tx.setName(cellId, newName))}
             onEnterKey={() => closePopover?.()}
+            onEscapeKey={() => closePopover?.()}
           />
         ),
         hidden: isSetupCell,

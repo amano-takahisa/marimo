@@ -11,7 +11,7 @@ import { MockRequestClient } from "@/__mocks__/requests";
 import { ModalProvider } from "@/components/modal/ImperativeModal";
 import { toast } from "@/components/ui/use-toast";
 import { type Edit, stagedAICellsAtom } from "@/core/ai/staged-cells";
-import { CellId } from "@/core/cells/ids";
+import { CellId, SETUP_CELL_ID } from "@/core/cells/ids";
 import { requestClientAtom } from "@/core/network/requests";
 import type { NotebookReplica } from "@/core/notebook/replica";
 import { activeNotebookReplicaAtom } from "@/core/session/active-notebook";
@@ -115,6 +115,12 @@ describe("useCellActionButtons", () => {
 
     expect(getAction(groups, "Copy link to cell").disabled).toBe(true);
     expect(getAction(groups, "Copy cell ID").disabled).toBeUndefined();
+  });
+
+  it("does not allow renaming the setup cell", () => {
+    const groups = renderActions(SETUP_CELL_ID, "setup");
+
+    expect(groups.flat().some((action) => action.label === "Name")).toBe(false);
   });
 });
 

@@ -6,17 +6,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cellId } from "@/__tests__/branded";
 import { HTMLCellId, SCRATCH_CELL_ID } from "@/core/cells/ids";
 import { goToCellLine } from "@/core/codemirror/go-to-definition/utils";
-import { CellLink, CellLinkTraceback } from "../cell-link";
+import { CellLink, CellLinkError, CellLinkTraceback } from "../cell-link";
 
 const showCellIfHidden = vi.hoisted(() => vi.fn());
+const linkState = vi.hoisted(() => ({
+  name: "Target" as string | undefined,
+  index: 0 as number | undefined,
+}));
 const targetId = cellId("target");
 
 vi.mock("@/core/cells/actions", () => ({
   useCellActions: () => ({ showCellIfHidden }),
 }));
 vi.mock("@/core/cells/cells", () => ({
-  useCellIds: () => [targetId],
-  useCellNames: () => ({ [targetId]: "Target" }),
+  useCellNames: () => ({ [targetId]: linkState.name }),
+  useCellIndex: () => linkState.index,
 }));
 vi.mock("@/core/saving/filename", () => ({ useFilename: () => "notebook.py" }));
 vi.mock("@/core/codemirror/go-to-definition/utils", () => ({
@@ -32,6 +36,8 @@ describe("CellLink navigation", () => {
     vi.useFakeTimers();
     vi.clearAllMocks();
     showCellIfHidden.mockReset();
+    linkState.name = "Target";
+    linkState.index = 0;
   });
   afterEach(() => vi.useRealTimers());
 
@@ -51,6 +57,7 @@ describe("CellLink navigation", () => {
     const focus = vi.spyOn(target, "focus");
     const link = screen.getByRole("link");
     expect(link).toHaveAttribute("href", `#${target.id}`);
+    expect(link).toHaveTextContent("cell-0 (Target)");
     link.focus();
     // Native anchors emit a click with detail=0 when activated with Enter.
     expect(fireEvent.click(link, { detail: 0 })).toBe(false);
@@ -66,6 +73,65 @@ describe("CellLink navigation", () => {
       block: "center",
     });
     expect(target).toHaveClass("focus-outline");
+  });
+
+  it("uses the shared position-and-name label and follows movement and rename", () => {
+    const { rerender } = render(<CellLink cellId={targetId} />);
+    expect(screen.getByRole("link")).toHaveTextContent("cell-0 (Target)");
+
+    linkState.name = "_";
+    linkState.index = 25;
+    rerender(<CellLink cellId={targetId} />);
+    expect(screen.getByRole("link")).toHaveTextContent("cell-25");
+    expect(screen.getByRole("link")).not.toHaveTextContent("Unnamed");
+
+    linkState.name = "setup";
+    linkState.index = 0;
+    rerender(<CellLink cellId={targetId} />);
+    expect(screen.getByRole("link")).toHaveTextContent("cell-0 (setup)");
+
+    linkState.name = "kxmfpa";
+    linkState.index = 25;
+    rerender(<CellLink cellId={targetId} />);
+    expect(screen.getByRole("link")).toHaveTextContent("cell-25 (kxmfpa)");
+
+    linkState.name = "renamed";
+    rerender(<CellLink cellId={targetId} />);
+    expect(screen.getByRole("link")).toHaveTextContent("cell-25 (renamed)");
+  });
+
+  it("preserves custom formatCellName labels", () => {
+    linkState.name = "_";
+    linkState.index = 25;
+    render(
+      <CellLink
+        cellId={targetId}
+        formatCellName={(name) => `custom:${name}`}
+      />,
+    );
+    expect(screen.getByRole("link")).toHaveTextContent("custom:cell-25");
+  });
+
+  it("does not navigate to a replacement when the target cell id is gone", () => {
+    linkState.name = undefined;
+    linkState.index = undefined;
+    const replacementId = cellId("replacement");
+    render(
+      <>
+        <CellLinkError cellId={targetId} />
+        <div
+          id={HTMLCellId.create(replacementId)}
+          tabIndex={-1}
+          data-testid="replacement"
+        />
+      </>,
+    );
+    fireEvent.click(screen.getByRole("link"));
+    flushNavigation();
+    expect(showCellIfHidden).toHaveBeenCalledExactlyOnceWith({
+      cellId: targetId,
+    });
+    expect(screen.getByTestId("replacement")).not.toHaveFocus();
   });
 
   it("reveals a hidden destination before moving focus", () => {
@@ -124,6 +190,9 @@ describe("CellLink navigation", () => {
     const target = screen.getByTestId("target");
     target.scrollIntoView = vi.fn();
     const editor = screen.getByRole("textbox", { name: "Editor" });
+    expect(screen.getByRole("link")).toHaveTextContent(
+      "marimo://notebook.py#cell=Target",
+    );
     vi.mocked(goToCellLine).mockImplementation(() => {
       expect(target).toHaveFocus();
       editor.focus();

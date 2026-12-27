@@ -1,6 +1,7 @@
 /* Copyright 2026 Marimo. All rights reserved. */
 
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
+import { useEffect, useRef } from "react";
 import {
   CommandDialog,
   CommandEmpty,
@@ -12,6 +13,7 @@ import {
   CommandShortcut,
 } from "@/components/ui/command";
 import { lastFocusedCellAtom } from "@/core/cells/focus";
+import type { CellId } from "@/core/cells/ids";
 import { hotkeysAtom } from "@/core/config/config";
 import { type HotkeyAction, isHotkeyAction } from "@/core/hotkeys/hotkeys";
 import { parseShortcut } from "@/core/hotkeys/shortcuts";
@@ -28,29 +30,79 @@ import {
 import { useCellActionButtons } from "../actions/useCellActionButton";
 import { useConfigActions } from "../actions/useConfigActions";
 import { useNotebookActions } from "../actions/useNotebookActions";
-import { commandPaletteAtom } from "./state";
+import { useNavigateToCell } from "../links/cell-link";
+import { GO_TO_CELL_LABEL, GoToCellSearch } from "./go-to-cell";
+import {
+  commandPaletteAtom,
+  type CommandPaletteMode,
+  commandPaletteModeAtom,
+} from "./state";
 
 const CommandPalette = () => {
   const [open, setOpen] = useAtom(commandPaletteAtom);
+  const [mode, setMode] = useAtom(commandPaletteModeAtom);
+  const skipCloseFocusRestoreRef = useRef(false);
   const hotkeys = useAtomValue(hotkeysAtom);
+
+  useEffect(() => {
+    if (open) {
+      skipCloseFocusRestoreRef.current = false;
+    }
+  }, [open]);
 
   useEventListener(document, "keydown", (e) => {
     if (parseShortcut(hotkeys.getHotkey("global.commandPalette").key)(e)) {
       e.preventDefault();
-      setOpen((open) => !open);
+      if (!open) {
+        setMode("commands");
+        skipCloseFocusRestoreRef.current = false;
+      }
+      setOpen(!open);
     }
   });
 
+  const closeForNavigation = () => {
+    skipCloseFocusRestoreRef.current = true;
+    setOpen(false);
+  };
+
   return (
-    <CommandDialog open={open} onOpenChange={setOpen}>
-      <CommandPaletteContent />
+    <CommandDialog
+      open={open}
+      onOpenChange={setOpen}
+      onCloseAutoFocus={
+        skipCloseFocusRestoreRef.current
+          ? (event) => event.preventDefault()
+          : undefined
+      }
+    >
+      <CommandPaletteContent
+        mode={mode}
+        setMode={setMode}
+        onNavigateAway={closeForNavigation}
+      />
     </CommandDialog>
   );
 };
 
 // The dialog mounts these subscriptions only while its content is present.
-const CommandPaletteContent = () => {
+const CommandPaletteContent = ({
+  mode,
+  setMode,
+  onNavigateAway,
+}: {
+  mode: CommandPaletteMode;
+  setMode: (mode: CommandPaletteMode) => void;
+  onNavigateAway: () => void;
+}) => {
   const setOpen = useSetAtom(commandPaletteAtom);
+  const navigateToCell = useNavigateToCell();
+  useEffect(
+    () => () => {
+      setMode("commands");
+    },
+    [setMode],
+  );
   const registeredActions = useRegisteredActions();
   const lastFocusedCell = useAtomValue(lastFocusedCellAtom);
   const hotkeys = useAtomValue(hotkeysAtom);
@@ -119,18 +171,24 @@ const CommandPaletteContent = () => {
     props = {},
     hotkey,
     additionalKeywords,
+    keepOpen = false,
   }: {
     label: string;
     handle: () => void;
     props?: { disabled?: boolean; tooltip?: React.ReactNode };
     hotkey?: HotkeyAction;
     additionalKeywords?: string[];
+    keepOpen?: boolean;
   }) => {
     return (
       <CommandItem
         disabled={props.disabled}
         keywords={additionalKeywords}
         onSelect={() => {
+          if (keepOpen) {
+            handle();
+            return;
+          }
           addRecentCommand(label);
           setOpen(false);
           requestAnimationFrame(() => {
@@ -153,6 +211,18 @@ const CommandPaletteContent = () => {
     );
   };
 
+  if (mode === "go-to-cell") {
+    return (
+      <GoToCellSearch
+        onSelectCell={(cellId: CellId) => {
+          onNavigateAway();
+          navigateToCell(cellId);
+        }}
+        onEscape={() => setOpen(false)}
+      />
+    );
+  }
+
   return (
     <>
       <CommandInput placeholder="Type to search..." />
@@ -172,14 +242,18 @@ const CommandPaletteContent = () => {
                 }
                 // Other action
                 if (action && !isParentAction(action)) {
+                  const isGoToCell = action.label === GO_TO_CELL_LABEL;
                   return renderCommandItem({
                     label: action.label,
-                    handle: action.handleHeadless || action.handle,
+                    handle: isGoToCell
+                      ? () => setMode("go-to-cell")
+                      : action.handleHeadless || action.handle,
                     props: {
                       disabled: action.disabled,
                       tooltip: action.tooltip,
                     },
                     additionalKeywords: action.additionalKeywords,
+                    keepOpen: isGoToCell,
                   });
                 }
                 return null;
@@ -203,11 +277,15 @@ const CommandPaletteContent = () => {
             if (recentCommandsSet.has(action.label)) {
               return null; // Don't show recent commands in the main list
             }
+            const isGoToCell = action.label === GO_TO_CELL_LABEL;
             return renderCommandItem({
               label: action.label,
-              handle: action.handleHeadless || action.handle,
+              handle: isGoToCell
+                ? () => setMode("go-to-cell")
+                : action.handleHeadless || action.handle,
               props: { disabled: action.disabled, tooltip: action.tooltip },
               additionalKeywords: action.additionalKeywords,
+              keepOpen: isGoToCell,
             });
           })}
           {cellActions.map((action) => {

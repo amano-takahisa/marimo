@@ -94,7 +94,9 @@ describe("VariableTable cell links", () => {
 
     expect(handle.current).toBeNull();
 
-    fireEvent.click(screen.getByText("defining_cell"));
+    fireEvent.click(
+      screen.getByRole("link", { name: "cell-1 (defining_cell)" }),
+    );
     // First frame: the link's click callback runs and builds the queued
     // editor synchronously.
     await tick();

@@ -43,6 +43,39 @@ describe("NameCellInput", () => {
     expect(onEnterKey).toHaveBeenCalledOnce();
     expect(onChange).toHaveBeenCalledBefore(onEnterKey);
   });
+
+  it("keeps the original name when the field is cleared", () => {
+    const onChange = vi.fn();
+    render(<NameCellInput value="first" onChange={onChange} />);
+
+    const field = screen.getByRole("textbox");
+    field.focus();
+    fireEvent.change(field, { target: { value: "" } });
+    fireEvent.blur(field);
+
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("cancels on Escape without committing on blur", () => {
+    const onChange = vi.fn();
+    const onEscapeKey = vi.fn();
+    render(
+      <NameCellInput
+        value="first"
+        onChange={onChange}
+        onEscapeKey={onEscapeKey}
+      />,
+    );
+
+    const field = screen.getByRole("textbox");
+    field.focus();
+    fireEvent.change(field, { target: { value: "Changed" } });
+    fireEvent.keyDown(field, { key: "Escape" });
+    fireEvent.blur(field);
+
+    expect(onEscapeKey).toHaveBeenCalledOnce();
+    expect(onChange).not.toHaveBeenCalled();
+  });
 });
 
 describe("NameCellContentEditable", () => {
@@ -85,5 +118,49 @@ describe("NameCellContentEditable", () => {
     expect(store.get(model.documentAtom)?.cells.get(cellId("c1"))?.name).toBe(
       "renamed",
     );
+  });
+
+  it("keeps the original name when a content editable field is cleared", () => {
+    const store = createStore();
+    const source = atom(
+      withCells(documentOf(), {
+        c1: cell("c1", "x = 1", { name: "first" }),
+      }),
+    );
+    const model = createDocumentModel({
+      store,
+      documentAtom: source,
+      shownDocumentAtom: source,
+      backendAtom: atom(fakeBackend()),
+    });
+    const controller = new AbortController();
+    controllers.push(controller);
+    model.start({ signal: controller.signal });
+
+    render(
+      <Provider store={store}>
+        <DocumentProvider model={model}>
+          <TooltipProvider>
+            <NameCellContentEditable
+              cellId={cellId("c1")}
+              value="first"
+              className=""
+            />
+          </TooltipProvider>
+        </DocumentProvider>
+      </Provider>,
+    );
+
+    const field = screen.getByText("first");
+    Object.defineProperty(field, "innerText", {
+      value: "   ",
+      writable: true,
+    });
+    fireEvent.blur(field);
+
+    expect(store.get(model.documentAtom)?.cells.get(cellId("c1"))?.name).toBe(
+      "first",
+    );
+    expect(field.innerText).toBe("first");
   });
 });

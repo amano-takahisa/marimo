@@ -54,7 +54,7 @@ import { cn } from "@/utils/cn";
 import {
   useCellData,
   useCellHandle,
-  useCellIds,
+  useCellIndex,
   useCellRuntime,
 } from "../../core/cells/cells";
 import { type CellActions, useCellActions } from "../../core/cells/actions";
@@ -76,6 +76,7 @@ import type { Theme } from "../../theme/useTheme";
 import { Functions } from "../../utils/functions";
 import { Logger } from "../../utils/Logger";
 import { renderShortcut } from "../shortcuts/renderShortcut";
+import { CellSideLabel } from "./cell/CellSideLabel";
 import { CellStatusComponent } from "./cell/CellStatus";
 import { CreateCellButton } from "./cell/CreateCellButton";
 import { ReusableDefinitionBadge } from "./cell/ReusableDefinitionBadge";
@@ -649,7 +650,7 @@ const EditableCellComponent = ({
           ref={cellContainerRef}
           {...cellDomProps(cellId, cellData.name)}
         >
-          {!isPresenting && <CellNumber cellId={cellId} />}
+          {!isPresenting && <CellSideLabel cellId={cellId} />}
           {!isPresenting && (
             <CellLeftSideActions cellId={cellId} actions={actions} />
           )}
@@ -809,11 +810,10 @@ const CellRightSideActions = memo(
 CellRightSideActions.displayName = "CellRightSideActions";
 
 const CellNumber = memo((props: { cellId: CellId }) => {
-  const cellIds = useCellIds();
-  const cellIndex = cellIds.indexOf(props.cellId);
+  const cellIndex = useCellIndex(props.cellId);
 
-  // Don't show cell number for invalid indices
-  if (cellIndex === -1) {
+  // Don't show cell number for invalid positions
+  if (cellIndex === undefined) {
     return null;
   }
 
@@ -1104,6 +1104,9 @@ const SetupCellComponent = ({
           tabIndex={-1}
           data-setup-cell={true}
         >
+          {mode === "edit" && (
+            <CellSideLabel cellId={cellId} editable={false} />
+          )}
           <div
             className={cn("tray")}
             data-has-output-above={false}

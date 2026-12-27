@@ -37,6 +37,7 @@ import {
   updateCommandConsole,
 } from "./command-console";
 import { createKeyedAtomHook } from "@/core/state/create-keyed-atom-hook";
+import { createKeyedSelectorHook } from "@/core/state/create-keyed-selector-hook";
 import { consoleExecution, consoleView } from "./execution-console";
 import { applyDocument } from "./document";
 import { isCodeHidden, shownHiddenCodeAtom } from "./editor";
@@ -86,7 +87,15 @@ export interface UndoMoveEntry {
   placements: Array<{ columnId: CellColumnId; index: number }>;
 }
 
-export type HistoryEntry = UndoDeleteEntry | UndoMoveEntry;
+/**
+ * History entry for undoing a bulk assignment of cell names.
+ */
+export interface UndoRenameEntry {
+  type: "rename";
+  cells: Array<{ cellId: CellId; from: string; to: string }>;
+}
+
+export type HistoryEntry = UndoDeleteEntry | UndoMoveEntry | UndoRenameEntry;
 
 /**
  * The state of the notebook.
@@ -427,6 +436,17 @@ export const addLogs = imperativeActions.addLogs;
 
 export const cellIdsAtom = atom((get) => get(notebookAtom).cellIds);
 
+/**
+ * Each cell's zero-based position in document order. Derived once per order
+ * change and shared by keyed per-cell subscriptions.
+ */
+export const cellIdToIndexMapAtom = atom((get) => {
+  const cellIds = get(cellIdsAtom);
+  const indices = new Map<CellId, number>();
+  cellIds.forEach((cellId, index) => indices.set(cellId, index));
+  return indices;
+});
+
 export const hasOnlyOneCellAtom = atom((get) => get(cellIdsAtom).length === 1);
 
 export const hasDisabledCellsAtom = atom(
@@ -529,6 +549,15 @@ export const useNotebook = () => useAtomValue(notebookAtom);
  * React-hook for the array of cell IDs.
  */
 export const useCellIds = () => useAtomValue(cellIdsAtom);
+
+/**
+ * React-hook for a cell's zero-based position in document order, undefined
+ * while the cell is not in the document.
+ */
+export const useCellIndex = createKeyedSelectorHook(
+  cellIdToIndexMapAtom,
+  (indices, cellId: CellId) => indices.get(cellId),
+);
 
 /**
  * React-hook for the dictionary of cell names

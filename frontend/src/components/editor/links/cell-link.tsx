@@ -1,10 +1,10 @@
 /* Copyright 2026 Marimo. All rights reserved. */
 
-import type { JSX, PropsWithChildren } from "react";
-import { useCellIds, useCellNames } from "@/core/cells/cells";
+import { type JSX, type PropsWithChildren, useCallback } from "react";
+import { useCellIndex, useCellNames } from "@/core/cells/cells";
 import { useCellActions } from "@/core/cells/actions";
 import { type CellId, HTMLCellId, SCRATCH_CELL_ID } from "@/core/cells/ids";
-import { displayCellName } from "@/core/cells/names";
+import { displayCellLabel, displayCellName } from "@/core/cells/names";
 import { scrollToCell } from "@/core/cells/scrollCellIntoView";
 import { goToCellLine } from "@/core/codemirror/go-to-definition/utils";
 import { useFilename } from "@/core/saving/filename";
@@ -22,6 +22,34 @@ interface CellNavigationProps {
   variant?: "destructive" | "focus";
 }
 
+/**
+ * Reveal a hidden cell, scroll it into view, highlight it, and move focus to
+ * it. Shared by cell links and the Go to cell command palette search.
+ */
+export function useNavigateToCell(): (
+  cellId: CellId,
+  options?: Omit<CellNavigationProps, "cellId" | "className">,
+) => void {
+  const { showCellIfHidden } = useCellActions();
+  return useCallback(
+    (cellId, options = {}) => {
+      if (cellId === SCRATCH_CELL_ID) {
+        return;
+      }
+      const { variant, skipScroll, onClick } = options;
+      showCellIfHidden({ cellId });
+      requestAnimationFrame(() => {
+        const succeeded = scrollAndHighlightCell(cellId, variant, skipScroll);
+        if (succeeded) {
+          focusCell(cellId, { preventScroll: true });
+          onClick?.();
+        }
+      });
+    },
+    [showCellIfHidden],
+  );
+}
+
 /** Link to a cell using its display name or a caller-supplied name formatter. */
 export const CellLink = ({
   cellId,
@@ -31,11 +59,13 @@ export const CellLink = ({
   formatCellName?: (name: string) => string;
 }): JSX.Element => {
   const cellName = useCellNames()[cellId] ?? "";
-  const cellIndex = useCellIds().indexOf(cellId);
-  const label = displayCellName(cellName, cellIndex);
+  const cellIndex = useCellIndex(cellId);
+  const label = formatCellName
+    ? formatCellName(displayCellName(cellName, cellIndex))
+    : displayCellLabel(cellName, cellIndex);
   return (
     <CellLinkAnchor cellId={cellId} {...props}>
-      {formatCellName ? formatCellName(label) : label}
+      {label}
     </CellLinkAnchor>
   );
 };
@@ -53,7 +83,7 @@ export function CellLinkAnchor({
   label,
   children,
 }: PropsWithChildren<CellNavigationProps & { label?: string }>) {
-  const { showCellIfHidden } = useCellActions();
+  const navigateToCell = useNavigateToCell();
   return (
     // react-doctor-disable-next-line react-doctor/no-prevent-default
     <a
@@ -74,16 +104,9 @@ export function CellLinkAnchor({
         if (cellId === SCRATCH_CELL_ID) {
           return false;
         }
-        showCellIfHidden({ cellId });
         e.stopPropagation();
         e.preventDefault();
-        requestAnimationFrame(() => {
-          const succeeded = scrollAndHighlightCell(cellId, variant, skipScroll);
-          if (succeeded) {
-            focusCell(cellId, { preventScroll: true });
-            onClick?.();
-          }
-        });
+        navigateToCell(cellId, { variant, skipScroll, onClick });
       }}
     >
       {children}

@@ -44,6 +44,8 @@ describe("Column (single-column notebook)", () => {
     const column = getByTestId("cell-column");
     expect(column.classList.contains("gap-(--notebook-cell-gap)")).toBe(true);
     expect(column.classList.contains("[--notebook-cell-gap:0px]")).toBe(false);
+    expect(column.classList.contains("pl-20")).toBe(true);
+    expect(column.classList.contains("lg:pl-0")).toBe(true);
   });
 
   it("zeroes the cell gap while presenting", () => {
@@ -54,6 +56,7 @@ describe("Column (single-column notebook)", () => {
     const column = getByTestId("cell-column");
     expect(column.classList.contains("gap-(--notebook-cell-gap)")).toBe(true);
     expect(column.classList.contains("[--notebook-cell-gap:0px]")).toBe(true);
+    expect(column.classList.contains("pl-20")).toBe(false);
   });
 });
 
@@ -66,6 +69,10 @@ describe("Column (multi-column notebook)", () => {
 
     expect(getByTestId("column-header").hidden).toBe(false);
     expect(getByTestId("column-frame").classList.contains("border")).toBe(true);
+    const inner = getByTestId("column-children").parentElement;
+    expect(inner?.classList.contains("pl-32")).toBe(true);
+    expect(inner?.classList.contains("pr-16")).toBe(true);
+    expect(inner?.classList.contains("px-16")).toBe(false);
     for (const handle of getAllByTestId("column-resize-handle")) {
       expect(handle.hidden).toBe(false);
     }

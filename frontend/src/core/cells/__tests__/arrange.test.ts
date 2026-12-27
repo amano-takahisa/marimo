@@ -303,6 +303,8 @@ describe("columns", () => {
     const id = right.ids[0];
     expect(columns()).toEqual([[c1, c2], [id]]);
     expect(cellIn(id)?.config.column).toBe(1);
+    expect(cellIn(id)?.name).toMatch(/^[a-z]{6}$/);
+    expect(cellIn(c1)?.name).toBe("_");
     expect(notebook().scrollKey).toBe(id);
   });
 

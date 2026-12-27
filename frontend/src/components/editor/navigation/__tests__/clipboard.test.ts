@@ -371,6 +371,36 @@ describe("useCellClipboard", () => {
       });
     });
 
+    it("should not reuse copied names when pasting", async () => {
+      const clipboardData = {
+        cells: [{ code: "x = 42", name: "manual" }],
+        version: "1.0",
+      };
+
+      const mockItem = {
+        types: ["web application/x-marimo-cell"],
+        getType: vi.fn().mockResolvedValue(
+          new Blob([JSON.stringify(clipboardData)], {
+            type: "web application/x-marimo-cell",
+          }),
+        ),
+      };
+      mockClipboard.read.mockResolvedValue([mockItem]);
+
+      const { result } = renderHook(() => useCellClipboard());
+
+      await act(async () => {
+        await result.current.pasteAtCell(mockCellId1);
+      });
+
+      expect(mockCreateCell).toHaveBeenCalledWith({
+        after: mockCellId1,
+        code: "x = 42",
+        config: {},
+      });
+      expect(mockCreateCell.mock.calls[0][0]).not.toHaveProperty("name");
+    });
+
     it("should paste multiple cells from custom mimetype", async () => {
       const clipboardData = {
         cells: [

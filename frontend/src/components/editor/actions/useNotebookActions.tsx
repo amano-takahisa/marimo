@@ -37,9 +37,11 @@ import {
   PanelLeftIcon,
   PowerSquareIcon,
   PresentationIcon,
+  SearchIcon,
   SettingsIcon,
   Share2Icon,
   SparklesIcon,
+  TextCursorInputIcon,
   Undo2Icon,
   XCircleIcon,
   ZapIcon,
@@ -87,8 +89,9 @@ import { AddConnectionDialogContent } from "../connections/add-connection-dialog
 import { useAddDetectedDataSource } from "../connections/components";
 import { DATABASE_CONNECTION_KEYWORDS } from "../connections/database/add-database-form";
 import { STORAGE_CONNECTION_KEYWORDS } from "../connections/storage/add-storage-form";
+import { GO_TO_CELL_LABEL } from "../controls/go-to-cell";
 import { keyboardShortcutsAtom } from "../controls/keyboard-shortcuts";
-import { commandPaletteAtom } from "../controls/state";
+import { commandPaletteAtom, commandPaletteModeAtom } from "../controls/state";
 import { displayLayoutName, getLayoutIcon } from "../renderers/layout-select";
 import { LAYOUT_TYPES } from "../renderers/types";
 import { ExportDialog } from "./export-dialog/export-dialog";
@@ -132,11 +135,13 @@ export function useNotebookActions({
     collapseAllCells,
     expandAllCells,
     addSetupCell,
+    assignNamesToUnnamedCells,
   } = useCellActions();
   const restartKernel = useRestartKernel();
   const runAllCells = useRunAllCells();
   const copyNotebook = useCopyNotebook(filename);
   const setCommandPaletteOpen = useSetAtom(commandPaletteAtom);
+  const setCommandPaletteMode = useSetAtom(commandPaletteModeAtom);
   const setSettingsDialogOpen = useSetAtom(settingDialogAtom);
   const { handleClick: openSettings } = useOpenSettingsToTab();
   const setKeyboardShortcutsOpen = useSetAtom(keyboardShortcutsAtom);
@@ -458,6 +463,15 @@ export function useNotebookActions({
         });
       },
     },
+    {
+      icon: <TextCursorInputIcon size={14} strokeWidth={1.5} />,
+      label: "Assign names to unnamed cells",
+      additionalKeywords: ["name", "rename", "auto"],
+      hidden: !canEdit,
+      handle: () => {
+        assignNamesToUnnamedCells();
+      },
+    },
 
     {
       divider: true,
@@ -626,11 +640,30 @@ export function useNotebookActions({
       redundant: true,
     },
     {
+      icon: <SearchIcon size={14} strokeWidth={1.5} />,
+      label: GO_TO_CELL_LABEL,
+      additionalKeywords: [
+        "search",
+        "find",
+        "jump",
+        "navigate",
+        "goto",
+        "cell",
+      ],
+      handle: () => {
+        setCommandPaletteMode("go-to-cell");
+        setCommandPaletteOpen(true);
+      },
+    },
+    {
       divider: true,
       icon: <CommandIcon size={14} strokeWidth={1.5} />,
       label: "Command palette",
       hotkey: "global.commandPalette",
-      handle: () => setCommandPaletteOpen((open) => !open),
+      handle: () => {
+        setCommandPaletteMode("commands");
+        setCommandPaletteOpen((open) => !open);
+      },
     },
 
     {

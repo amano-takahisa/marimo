@@ -9,6 +9,7 @@ import { cell, document, withCells } from "./fixtures";
 import { cellId } from "@/__tests__/branded";
 
 const C1 = cellId("c1");
+const C2 = cellId("c2");
 
 const lifetimes: AbortController[] = [];
 afterEach(() =>
@@ -176,6 +177,46 @@ describe("document submissions", () => {
     expect(store.get(cellAtom("c1"))?.code).toBe("first");
     store.set(source, document("n2"));
     expect(store.get(cellAtom("c1"))?.code).toBe("second");
+  });
+
+  it("keeps a created cell name across a retried submission", () => {
+    const { store, source, editAtom, changesAtom, submit, settle, settleAtom } =
+      setup();
+    store.set(editAtom, (tx) =>
+      tx.createCell(
+        { id: cellId("c3"), code: "", name: "kxmfpa" },
+        { after: C1 },
+      ),
+    );
+    const sent = submit();
+    expect(sent.changes).toEqual([
+      {
+        kind: "create_cell",
+        cell: {
+          id: "c3",
+          code: "",
+          name: "kxmfpa",
+          config: cell("c3", "").config,
+        },
+      },
+      {
+        kind: "set_order",
+        base_etag: "order-1",
+        order: [C1, cellId("c3"), C2],
+      },
+    ]);
+
+    store.set(settleAtom, sent, null);
+    const retried = submit();
+    expect(retried.changes).toEqual(sent.changes);
+    const accepted = withCells(
+      document(),
+      { c3: cell("c3", "", { name: "kxmfpa" }) },
+      [C1, cellId("c3"), C2],
+    );
+    settle(retried, accepted);
+    store.set(source, accepted);
+    expect(store.get(changesAtom)).toEqual([]);
   });
 
   it("retries a rejected edit with fresh preconditions and ignores its late reply", () => {

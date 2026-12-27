@@ -13,6 +13,7 @@ import { arrayMove } from "@/utils/arrays";
 import { notebookAtom, type UndoMoveEntry } from "./cells";
 import { documentOf, focusWhenMounted, modelOf } from "./edit";
 import { CellId } from "./ids";
+import { generateCellNames } from "./names";
 import {
   type CellColumnId,
   columnIdsAtom,
@@ -412,12 +413,16 @@ export const addColumnAtom = atom(
     const columns = columnsOf(layout);
     columns.splice(at + 1, 0, { id: newColumnId(), ids: [id] });
     const document = documentOf(get);
+    const name = generateCellNames(
+      [...document.cells.values()].map((cell) => cell.name),
+      1,
+    )[0];
     const previous = layout.columns[at].ids.at(-1);
     const count = heldByDocument(columns);
     nameColumns(set, columns, count);
     set(modelOf(get).editAtom, (tx) => {
       tx.createCell(
-        { id, code: "", config: { column: at + 1 } },
+        { id, code: "", name, config: { column: at + 1 } },
         previous === undefined ? {} : { after: previous },
       );
       arrangement(document, columns.slice(0, count))?.(tx);

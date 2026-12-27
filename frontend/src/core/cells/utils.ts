@@ -55,7 +55,13 @@ export function getUndoLabel(state: NotebookState): string {
   if (!last) {
     return "Undo cell deletion";
   }
-  return last.type === "move" ? "Undo move" : "Undo cell deletion";
+  if (last.type === "move") {
+    return "Undo move";
+  }
+  if (last.type === "rename") {
+    return "Undo cell naming";
+  }
+  return "Undo cell deletion";
 }
 
 /**

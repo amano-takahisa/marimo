@@ -2,7 +2,7 @@
 
 import { cellRuntimeAtom, notebookAtom } from "@/core/cells/cells";
 import type { CellId } from "@/core/cells/ids";
-import { displayCellName } from "@/core/cells/names";
+import { displayCellLabel, displayCellName } from "@/core/cells/names";
 import {
   type CellError,
   type CellOutput,
@@ -16,7 +16,10 @@ import { parseHtmlContent } from "@/utils/dom";
 
 export interface CellErrorEntry {
   cellId: CellId;
+  /** The name shown to AI context and other callers that need the old name. */
   cellName: string;
+  /** The position-and-name label shown to people, such as cell-25 (kxmfpa). */
+  cellLabel: string;
   cellCode: string;
   errorData: CellError[];
   tracebackHtml?: string;
@@ -97,12 +100,14 @@ export function getCellErrorEntries(store: JotaiStore): CellErrorEntry[] {
     }
 
     const cellName = displayCellName(cellData[cellId].name, cellIndex);
+    const cellLabel = displayCellLabel(cellData[cellId].name, cellIndex);
     // The source that raised, while the host still has it.
     const cellCode = output.code ?? cellData[cellId].code;
 
     entries.push({
       cellId,
       cellName,
+      cellLabel,
       cellCode,
       errorData: parsed.errorData,
       tracebackHtml: resolveTracebackHtml(
@@ -174,7 +179,7 @@ export function formatSingleError(error: CellError): string {
 }
 
 export function formatCellError(entry: CellErrorEntry): string {
-  const parts = [entry.cellName];
+  const parts = [entry.cellLabel];
 
   if (entry.tracebackHtml) {
     parts.push(parseHtmlContent(entry.tracebackHtml));
