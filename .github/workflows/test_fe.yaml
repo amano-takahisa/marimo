@@ -2,7 +2,7 @@ name: Test FE
 
 on:
   push:
-    branches: [main]
+    branches: [main, personal]
   pull_request:
 
 concurrency:
