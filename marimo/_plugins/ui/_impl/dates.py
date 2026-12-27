@@ -272,7 +272,7 @@ class datetime(UIElement[str | None, dt.datetime | None]):
         if value is None:
             if start is None and stop is None:
                 # HTML datetime-local values intentionally use local naïve time.
-                value = dt.datetime.today()  # noqa: DTZ002
+                value = dt.datetime.today()  # ruff: ignore[call-datetime-today]
             elif start is not None:
                 value = start
             else:
