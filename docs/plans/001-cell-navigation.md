@@ -1,6 +1,13 @@
 # 001 セル番号・名前・ジャンプ
 
-状態は仕様確定、実装未着手。対象は amano-takahisa/marimo の feature/cell-number-display（レビュー時 aa4348c54、上流 ac497c139）。personal にも同じフロントエンド差分がある。計画ファイルは personal の作業ツリーに作成。実装開始時にこのファイルを読める状態で対象ブランチを確認する。
+`personal` で T1〜T6 を実装・統合確認済み。開始時に `origin/feature/cell-number-display` とフロントエンドの差分がないことを確認。Orca の OMP ワーカー（`opencode-go/deepseek-v4.1-flash`、run_8fdd62a6fa21）に順次委譲した。
+
+### 検証結果
+
+- 親が関連 67 ファイル 771 テスト、フロントエンド型検査、Vite 本番ビルド、git diff --check の成功を確認。502 セルでコード編集時の位置再計算 0 回、移動時 1 回。T4 は検索直後の選択を ID に固定する修正を含む。
+- Python は依存解決が失敗したため既存環境で uv run --no-sync を使用。test_codegen.py は 160 件成功、Python 3.15 が必要な 2 件はスキップ。
+- Chromium と Google Chrome で各 E2E 2 件成功。cell-25 (kxmfpa) を検索とエラーから開き、改名・移動・保存・再読込後に cell-24 (renamed_cell) と生成された def renamed_cell を確認。一括命名は def 2 行だけが変わり、Undo 1 回で保存内容が元に戻った。
+- make check は未通過。Turbo の pnpm 起動エラーは一時ラッパーで回避。Python 検査で Ruff の指摘が 15 件残り、mypy と pixi は実行環境の PATH から起動できなかった。自動修正は実行前の差分に復元。test_codegen.py の noqa 指摘は HEAD でも再現。
 
 ## 目的と合意事項
 
@@ -26,35 +33,37 @@
 
 ### T1 位置と表示名の共有（依存なし）
 
-- [ ] core/cells/cells.ts の cellIdsAtom から文書順が変わったときだけ ID → 番号の対応を一度計算。既存の keyed selector と購読解除の規約を利用。core/cells/names.ts に併記用の純粋関数を用意。位置不明時に cell--1 を出さない。
-- [ ] setup 有無、挿入、削除、列間移動、折りたたみで検証。非表示でも番号を詰めない。多数セルで順序計算の回数を測り、コード編集だけでは全件再計算しない。
+- [x] core/cells/cells.ts の cellIdsAtom から文書順が変わったときだけ ID → 番号の対応を一度計算。既存の keyed selector と購読解除の規約を利用。core/cells/names.ts に併記用の純粋関数を用意。位置不明時に cell--1 を出さない。
+- [x] setup 有無、挿入、削除、列間移動、折りたたみで検証。非表示でも番号を詰めない。多数セルで順序計算の回数を測り、コード編集だけでは全件再計算しない。
 
 ### T2 自動命名と一括操作（T1 後）
 
-- [ ] core/cells/actions.ts の新規作成・分割・複製・貼付と core/notebook/document/{state,draft}.ts の作成経路を追跡。生成はユーザー操作の確定時に一度だけ行い、確定名を編集トランザクションに渡す。再生・リトライ・Undo/Redo で再抽選しない。複製には別名、移動には元の名前を使う。
-- [ ] 既存の名前検証を再利用し、Python キーワード、予約名、同一文書・同一バッチ中の衝突を除外。自動名は再抽選し常に ^[a-z]{6}$ を満たす。衝突を強制したテストを用意。既存の6文字の手動名も保護する。
-- [ ] components/editor/actions/useNotebookActions.tsx に Assign names to unnamed cells を追加。対象は通常の無名セルのみ。1操作で Undo 可能、再実行は差分なし。開く、実行する、通常保存するだけでは既存セルを命名しない。
-- [ ] marimo/_ast/{codegen,parse,toplevel}.py の既存経路で保存・再読込を検証。通常セルは def kxmfpa(...) として検索可能。新規作成、明示的な一括命名、改名、並べ替えでコード本体・依存関係・実行結果を保つ。setup、手動名、トップレベル定義を含む既存ノートも確認。
+- [x] core/cells/actions.ts の新規作成・分割・複製・貼付と core/notebook/document/{state,draft}.ts の作成経路を追跡。生成はユーザー操作の確定時に一度だけ行い、確定名を編集トランザクションに渡す。再生・リトライ・Undo/Redo で再抽選しない。複製には別名、移動には元の名前を使う。
+- [x] 既存の名前検証を再利用し、Python キーワード、予約名、同一文書・同一バッチ中の衝突を除外。自動名は再抽選し常に ^[a-z]{6}$ を満たす。衝突を強制したテストを用意。既存の6文字の手動名も保護する。
+- [x] components/editor/actions/useNotebookActions.tsx に Assign names to unnamed cells を追加。対象は通常の無名セルのみ。1操作で Undo 可能、再実行は差分なし。開く、実行する、通常保存するだけでは既存セルを命名しない。
+- [x] marimo/_ast/{codegen,parse,toplevel}.py の既存経路で保存・再読込を検証。通常セルは def kxmfpa(...) として検索可能。新規作成、明示的な一括命名、改名、並べ替えでコード本体・依存関係・実行結果を保つ。setup、手動名、トップレベル定義を含む既存ノートも確認。
+
+保存時の既存仕様は維持。kxmfpa の本体が def helper または class Thing のみでトップレベル定義に変換される場合、再読込時は helper または Thing になり、元のセル名は残らない。
 
 ### T3 左側の表示・改名・コピー（T1、T2 後）
 
-- [ ] components/editor/notebook-cell.tsx の通常セルと SetupCellComponent で表示を共有。columns/cell-column.tsx の左余白を調整。長い名前は省略して全文を確認可能にする。空セルや1行セルでも隣のセル・操作ボタンに重ならない。プレゼンテーション・印刷では隠す。
-- [ ] components/editor/actions/name-cell-input.tsx と useCellActionButton.tsx の検証・tx.setName を再利用。Esc 後の blur による誤確定を防ぐ。setup は改名不可。既存メニューと相互反映。番号はキーボードでも操作できるボタンにし、コピーの成否を通知。コピー内容は kxmfpa のみ。
+- [x] components/editor/notebook-cell.tsx の通常セルと SetupCellComponent で表示を共有。columns/cell-column.tsx の左余白を調整。長い名前は省略して全文を確認可能にする。空セルや1行セルでも隣のセル・操作ボタンに重ならない。プレゼンテーション・印刷では隠す。
+- [x] components/editor/actions/name-cell-input.tsx と useCellActionButton.tsx の検証・tx.setName を再利用。Esc 後の blur による誤確定を防ぐ。setup は改名不可。既存メニューと相互反映。番号はキーボードでも操作できるボタンにし、コピーの成否を通知。コピー内容は kxmfpa のみ。
 
 ### T4 ジャンプ（T1、T2 後）
 
-- [ ] components/editor/controls/command-palette.tsx と既存のノートブック操作に Go to cell を追加。既存パレットから開く検索モードを想定。25 と cell-25 は完全一致を優先、名前は部分一致。空欄は文書順。各行に番号・名前・先頭行を表示。上下キー、Enter、クリック、Esc、該当なしを検証。
-- [ ] components/editor/links/cell-link.tsx の CellLinkAnchor と同じ展開・スクロール・フォーカス経路を使う。パレット終了時のフォーカス復元で移動が取り消されないこと。折りたたみ、列間移動、検索中の削除・改名・並べ替えでも別セルに飛ばないこと。
+- [x] components/editor/controls/command-palette.tsx と既存のノートブック操作に Go to cell を追加。既存パレットから開く検索モードを想定。25 と cell-25 は完全一致を優先、名前は部分一致。空欄は文書順。各行に番号・名前・先頭行を表示。上下キー、Enter、クリック、Esc、該当なしを検証。
+- [x] components/editor/links/cell-link.tsx の CellLinkAnchor と同じ展開・スクロール・フォーカス経路を使う。パレット終了時のフォーカス復元で移動が取り消されないこと。折りたたみ、列間移動、検索中の削除・改名・並べ替えでも別セルに飛ばないこと。
 
 ### T5 エラーとリンク（T1、T4 後）
 
-- [ ] core/errors/error-entries.ts、components/editor/chrome/panels/error-panel.tsx、components/editor/links/cell-link.tsx と呼び出し元を確認。名前付き・未命名・setup でラベルと移動先を検証。既存のカスタムラベルと AI 向けの名前を保つ。
-- [ ] エラーを起こしたセルを移動・改名し、表示が現在位置と名前に追従すること。リンクから同一セルへ移動できること。削除後に古い番号で別セルへ飛ばないこと。
+- [x] core/errors/error-entries.ts、components/editor/chrome/panels/error-panel.tsx、components/editor/links/cell-link.tsx と呼び出し元を確認。名前付き・未命名・setup でラベルと移動先を検証。既存のカスタムラベルと AI 向けの名前を保つ。
+- [x] エラーを起こしたセルを移動・改名し、表示が現在位置と名前に追従すること。リンクから同一セルへ移動できること。削除後に古い番号で別セルへ飛ばないこと。
 
 ### T6 統合確認（T1〜T5 後）
 
-- [ ] 合成ノートで setup と通常セルを合わせて26個以上用意。cell-25 にエラーを起こし、検索とエラーリンクの両経路、名前コピー、改名、移動、保存・再読込、生成された .py を確認。未命名を含む既存ファイルで一括操作前後の差分と Undo を確認。
-- [ ] frontend/e2e-tests/README.md に従い cell-navigation.spec.ts を追加。親が差分、テスト、本番ビルド、Chrome 上の操作を独立に再確認。NixOS では起動前に ~/.omp/agent/BROWSER.md を読む。
+- [x] 合成ノートで setup と通常セルを合わせて26個以上用意。cell-25 にエラーを起こし、検索とエラーリンクの両経路、名前コピー、改名、移動、保存・再読込、生成された .py を確認。未命名を含む既存ファイルで一括操作前後の差分と Undo を確認。
+- [x] frontend/e2e-tests/README.md に従い cell-navigation.spec.ts を追加。親が差分、テスト、本番ビルド、Chrome 上の操作を独立に再確認。NixOS では起動前に ~/.omp/agent/BROWSER.md を読む。
 
 ## 検証と委譲
 
