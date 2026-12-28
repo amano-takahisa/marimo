@@ -14,7 +14,6 @@ import { MockRequestClient } from "@/__mocks__/requests";
 import { cellId } from "@/__tests__/branded";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { toast } from "@/components/ui/use-toast";
-import { notebookAtom } from "@/core/cells/cells";
 import { SETUP_CELL_ID } from "@/core/cells/ids";
 import { setupNotebook } from "@/core/cells/__tests__/harness";
 import { defaultUserConfig } from "@/core/config/config-schema";
@@ -110,41 +109,15 @@ function setClipboard(writeText: (text: string) => Promise<void>) {
 }
 
 describe("CellSideLabel", () => {
-  it("shows stacked positions and names for setup and regular cells", () => {
+  it("shows only the position beside setup and ordinary cells", () => {
     const { cellElement } = setup();
-
-    const setupCell = cellElement(SETUP_CELL_ID);
-    expect(within(setupCell).getByTestId("cell-side-label")).toBeTruthy();
+    for (const [index, id] of [SETUP_CELL_ID, c1, c2, c3].entries()) {
+      const label = within(cellElement(id)).getByTestId("cell-side-label");
+      expect(label.textContent).toBe(`cell-${index}`);
+    }
     expect(
-      within(setupCell).getByRole("button", { name: "cell-0" }),
-    ).toBeTruthy();
-    expect(within(setupCell).getByText("setup").tagName).toBe("SPAN");
-
-    const firstCell = cellElement(c1);
-    const label = within(firstCell).getByTestId("cell-side-label");
-    expect(label.classList.contains("print:hidden")).toBe(true);
-    const number = within(firstCell).getByRole("button", { name: "cell-1" });
-    const name = within(firstCell).getByRole("button", { name: "kxmfpa" });
-    expect(number.tagName).toBe("BUTTON");
-    expect(name.tagName).toBe("BUTTON");
-    expect(
-      number.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-
-    const longCell = cellElement(c2);
-    const longNameButton = within(longCell).getByRole("button", {
-      name: longName,
-    });
-    expect(longNameButton.classList.contains("truncate")).toBe(true);
-    expect(longNameButton).toHaveAttribute("title", longName);
-
-    const unnamedCell = cellElement(c3);
-    expect(
-      within(unnamedCell).getByRole("button", { name: "cell-3" }),
+      within(cellElement(c3)).getByRole("button", { name: "cell-3" }),
     ).toBeDisabled();
-    expect(
-      within(unnamedCell).getByRole("button", { name: "Unnamed" }),
-    ).toBeEnabled();
   });
 
   it("copies only the name from the number button and reports success or failure", async () => {
@@ -188,79 +161,6 @@ describe("CellSideLabel", () => {
         description: "Failed to copy cell name to clipboard.",
         variant: "danger",
       }),
-    );
-  });
-
-  it("edits names inline with Enter, empty commit, Escape, and menu sync", async () => {
-    const { cellElement, store, model } = setup();
-    const firstCell = cellElement(c1);
-
-    fireEvent.click(within(firstCell).getByRole("button", { name: "kxmfpa" }));
-    const emptyInput = within(firstCell).getByRole("textbox");
-    expect(emptyInput).toHaveValue("kxmfpa");
-    fireEvent.change(emptyInput, { target: { value: "" } });
-    fireEvent.blur(emptyInput);
-    expect(within(firstCell).queryByRole("textbox")).toBeNull();
-    expect(store.get(model.documentAtom)?.cells.get(c1)?.name).toBe("kxmfpa");
-
-    fireEvent.click(within(firstCell).getByRole("button", { name: "kxmfpa" }));
-    const input = within(firstCell).getByRole("textbox");
-    fireEvent.change(input, { target: { value: "renamed" } });
-    fireEvent.keyDown(input, { key: "Enter" });
-    await waitFor(() =>
-      expect(
-        within(firstCell).getByRole("button", { name: "renamed" }),
-      ).toBeTruthy(),
-    );
-    expect(store.get(model.documentAtom)?.cells.get(c1)?.name).toBe("renamed");
-    expect(store.get(notebookAtom).cellData[c1]?.name).toBe("renamed");
-
-    act(() => {
-      store.set(model.editAtom, (tx) => tx.setName(c1, "menu_name"));
-    });
-    expect(
-      within(firstCell).getByRole("button", { name: "menu_name" }),
-    ).toBeTruthy();
-
-    fireEvent.click(
-      within(firstCell).getByRole("button", { name: "menu_name" }),
-    );
-    const cancelledInput = within(firstCell).getByRole("textbox");
-    fireEvent.change(cancelledInput, { target: { value: "discarded" } });
-    fireEvent.keyDown(cancelledInput, { key: "Escape" });
-    fireEvent.blur(cancelledInput);
-    expect(within(firstCell).queryByRole("textbox")).toBeNull();
-    expect(store.get(model.documentAtom)?.cells.get(c1)?.name).toBe(
-      "menu_name",
-    );
-
-    const unnamedCell = cellElement(c3);
-    fireEvent.click(
-      within(unnamedCell).getByRole("button", { name: "Unnamed" }),
-    );
-    const unnamedInput = within(unnamedCell).getByRole("textbox");
-    expect(unnamedInput).toHaveValue("");
-    fireEvent.change(unnamedInput, { target: { value: "freshname" } });
-    fireEvent.keyDown(unnamedInput, { key: "Enter" });
-    await waitFor(() =>
-      expect(store.get(model.documentAtom)?.cells.get(c3)?.name).toBe(
-        "freshname",
-      ),
-    );
-    expect(
-      within(unnamedCell).getByRole("button", { name: "freshname" }),
-    ).toBeEnabled();
-  });
-
-  it("keeps setup immutable", () => {
-    const { cellElement, store, model } = setup();
-    const setupCell = cellElement(SETUP_CELL_ID);
-    const setupName = within(setupCell).getByText("setup");
-    expect(setupName.tagName).toBe("SPAN");
-    fireEvent.click(setupName);
-    expect(within(setupCell).queryByRole("textbox")).toBeNull();
-    expect(store.get(model.documentAtom)?.cells.get(SETUP_CELL_ID)?.name).toBe(
-      "setup",
     );
   });
 

@@ -1105,7 +1105,7 @@ const SetupCellComponent = ({
           data-setup-cell={true}
         >
           {mode === "edit" && (
-            <CellSideLabel cellId={cellId} editable={false} />
+            <CellSideLabel cellId={cellId} />
           )}
           <div
             className={cn("tray")}

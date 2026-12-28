@@ -143,22 +143,21 @@ test("cell-25 search and error link, rename, move, save, reload, and generated P
 
   const setupCell = page.locator('[data-cell-name="setup"]');
   await expect(setupCell).toHaveCount(1);
-  await expect(setupCell.getByTestId("cell-side-label")).toContainText(
-    "cell-0",
-  );
-  await expect(setupCell.getByTestId("cell-side-label")).toContainText("setup");
+  await expect(setupCell.getByTestId("cell-side-label")).toHaveText("cell-0");
 
   const errorCell = cellByNumber(page, 25);
   await expect(errorCell).toHaveCount(1);
   const cellId = await errorCell.getAttribute("data-cell-id");
   expect(cellId).toBeTruthy();
   const stableCell = page.locator(`[data-cell-id="${cellId}"]`);
-  await expect(stableCell.getByTestId("cell-side-label")).toContainText(
+  await expect(stableCell.getByTestId("cell-side-label")).toHaveText(
     "cell-25",
   );
-  await expect(stableCell.getByTestId("cell-side-label")).toContainText(
-    "kxmfpa",
+  await expect(stableCell.getByTestId("cell-side-label")).toHaveCSS(
+    "border-bottom-width",
+    "0px",
   );
+  await expect(stableCell).toHaveAttribute("data-cell-name", "kxmfpa");
 
   // Search path: exact cell-25 priority and first code line.
   await pressShortcut(page, "global.commandPalette");
@@ -194,17 +193,13 @@ test("cell-25 search and error link, rename, move, save, reload, and generated P
     "kxmfpa",
   );
 
-  // Inline rename updates the error label and keeps the same cell ID.
-  await stableCell
-    .getByRole("button", { name: "kxmfpa", exact: true })
-    .click();
-  const nameInput = stableCell.getByTestId("cell-name-input");
+  // Renaming from the cell menu updates the error label and keeps the same cell ID.
+  await openCellActions(page, stableCell);
+  const nameInput = page.getByTestId("cell-name-input");
   await expect(nameInput).toBeVisible();
   await nameInput.fill("renamed_cell");
   await nameInput.press("Enter");
-  await expect(
-    stableCell.getByRole("button", { name: "renamed_cell", exact: true }),
-  ).toBeVisible();
+  await expect(stableCell).toHaveAttribute("data-cell-name", "renamed_cell");
   const renamedLink = await errorLinkByName(page, "cell-25 (renamed_cell)");
   await renamedLink.click();
   await expect(stableCell).toBeFocused();
@@ -246,9 +241,7 @@ test("cell-25 search and error link, rename, move, save, reload, and generated P
   await expect(page.locator(".marimo-cell")).toHaveCount(26);
   const reloadedCell = cellByNumber(page, 24);
   await expect(reloadedCell).toHaveCount(1);
-  await expect(
-    reloadedCell.getByTestId("cell-side-label"),
-  ).toContainText("renamed_cell");
+  await expect(reloadedCell).toHaveAttribute("data-cell-name", "renamed_cell");
 
   const reloadedLink = await errorLinkByName(page, "cell-24 (renamed_cell)");
   await reloadedLink.click();
@@ -281,11 +274,13 @@ test("existing unnamed notebook bulk rename diff and single undo", async ({
   await waitForMarimoApp(page);
   await expect(page.locator(".marimo-cell")).toHaveCount(4);
 
+  const unnamedCells = page.locator('.marimo-cell[data-cell-name="_"]');
+  await expect(unnamedCells).toHaveCount(2);
+  const unnamedIds = await unnamedCells.evaluateAll((cells) =>
+    cells.map((cell) => cell.getAttribute("data-cell-id")),
+  );
   await expect(
-    page.getByRole("button", { name: "Unnamed", exact: true }),
-  ).toHaveCount(2);
-  await expect(
-    page.getByRole("button", { name: "manual_name", exact: true }),
+    page.locator('.marimo-cell[data-cell-name="manual_name"]'),
   ).toHaveCount(1);
   expect(await readFile(notebookPath, "utf8")).toBe(original);
 
@@ -302,23 +297,14 @@ test("existing unnamed notebook bulk rename diff and single undo", async ({
     .getByTestId("notebook-menu-dropdown-Assign names to unnamed cells")
     .click();
   await expect(
-    page.getByRole("button", { name: "Unnamed", exact: true }),
+    page.locator('.marimo-cell[data-cell-name="_"]'),
   ).toHaveCount(0);
 
-  const secondCell = cellByNumber(page, 2);
-  const thirdCell = cellByNumber(page, 3);
-  const secondName = (
-    await secondCell
-      .locator('[data-testid="cell-side-label"] button')
-      .nth(1)
-      .textContent()
-  )?.trim();
-  const thirdName = (
-    await thirdCell
-      .locator('[data-testid="cell-side-label"] button')
-      .nth(1)
-      .textContent()
-  )?.trim();
+  const [secondName, thirdName] = await Promise.all(
+    unnamedIds.map((id) =>
+      page.locator(`[data-cell-id="${id}"]`).getAttribute("data-cell-name"),
+    ),
+  );
   expect(secondName).toMatch(/^[a-z]{6}$/);
   expect(thirdName).toMatch(/^[a-z]{6}$/);
   expect(secondName).not.toBe(thirdName);
@@ -349,10 +335,10 @@ test("existing unnamed notebook bulk rename diff and single undo", async ({
   await page.getByTestId("notebook-menu-dropdown").click();
   await page.getByTestId("notebook-menu-dropdown-Undo cell naming").click();
   await expect(
-    page.getByRole("button", { name: "Unnamed", exact: true }),
+    page.locator('.marimo-cell[data-cell-name="_"]'),
   ).toHaveCount(2);
   await expect(
-    page.getByRole("button", { name: "manual_name", exact: true }),
+    page.locator('.marimo-cell[data-cell-name="manual_name"]'),
   ).toHaveCount(1);
   await saveNotebook(page);
   const afterUndo = await readFile(notebookPath, "utf8");
