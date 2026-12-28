@@ -54,6 +54,7 @@ import { cn } from "@/utils/cn";
 import {
   useCellData,
   useCellHandle,
+  useCellIndex,
   useCellRuntime,
 } from "../../core/cells/cells";
 import { type CellActions, useCellActions } from "../../core/cells/actions";
@@ -75,6 +76,7 @@ import type { Theme } from "../../theme/useTheme";
 import { Functions } from "../../utils/functions";
 import { Logger } from "../../utils/Logger";
 import { renderShortcut } from "../shortcuts/renderShortcut";
+import { CellSideLabel } from "./cell/CellSideLabel";
 import { CellStatusComponent } from "./cell/CellStatus";
 import { CreateCellButton } from "./cell/CreateCellButton";
 import { ReusableDefinitionBadge } from "./cell/ReusableDefinitionBadge";
@@ -344,6 +346,7 @@ const ReadonlyCellComponent = forwardRef(
         className={className}
         {...cellDomProps(cellId, cellData.name)}
       >
+        <CellNumber cellId={cellId} />
         <OutputArea
           allowExpand={false}
           forceExpand={true}
@@ -647,6 +650,7 @@ const EditableCellComponent = ({
           ref={cellContainerRef}
           {...cellDomProps(cellId, cellData.name)}
         >
+          {!isPresenting && <CellSideLabel cellId={cellId} />}
           {!isPresenting && (
             <CellLeftSideActions cellId={cellId} actions={actions} />
           )}
@@ -804,6 +808,28 @@ const CellRightSideActions = memo(
 );
 
 CellRightSideActions.displayName = "CellRightSideActions";
+
+const CellNumber = memo((props: { cellId: CellId }) => {
+  const cellIndex = useCellIndex(props.cellId);
+
+  // Don't show cell number for invalid positions
+  if (cellIndex === undefined) {
+    return null;
+  }
+
+  return (
+    <div
+      className="absolute right-full mr-[8px] top-0 h-full flex items-start justify-end pt-3 z-10 print:hidden"
+      aria-label={`cell-${cellIndex}`}
+    >
+      <span className="text-xs text-muted-foreground font-mono select-none">
+        cell-{cellIndex}
+      </span>
+    </div>
+  );
+});
+
+CellNumber.displayName = "CellNumber";
 
 const CellLeftSideActions = memo(
   (props: {
@@ -1078,6 +1104,9 @@ const SetupCellComponent = ({
           tabIndex={-1}
           data-setup-cell={true}
         >
+          {mode === "edit" && (
+            <CellSideLabel cellId={cellId} editable={false} />
+          )}
           <div
             className={cn("tray")}
             data-has-output-above={false}

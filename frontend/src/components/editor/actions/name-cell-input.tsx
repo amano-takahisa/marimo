@@ -1,6 +1,6 @@
 /* Copyright 2026 Marimo. All rights reserved. */
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Tooltip } from "@/components/ui/tooltip";
 import { getCellNames } from "@/core/cells/cells";
@@ -17,12 +17,14 @@ import { Events } from "@/utils/events";
 
 interface Props extends Omit<
   React.InputHTMLAttributes<HTMLInputElement>,
-  "onChange" | "onKeyDown"
+  "onChange" | "onKeyDown" | "onBlur"
 > {
   value: string;
   onChange: (newName: string) => void;
   placeholder?: string;
   onEnterKey?: () => void;
+  onEscapeKey?: () => void;
+  onBlur?: () => void;
 }
 
 export const NameCellInput: React.FC<Props> = ({
@@ -30,25 +32,60 @@ export const NameCellInput: React.FC<Props> = ({
   onChange,
   placeholder,
   onEnterKey,
+  onEscapeKey,
+  onBlur,
+  className,
   ...props
 }) => {
   const ref = useRef<HTMLInputElement>(null);
+  const cancelled = useRef(false);
   const inputProps = useCellNameInput(value, onChange);
 
   // Custom onBlur without React's synthetic events
   // See https://github.com/facebook/react/issues/12363
   useOnMount(() => {
-    const onBlur = inputProps.onBlur;
     const input = ref.current;
     if (!input) {
       return;
     }
 
-    input.addEventListener("blur", onBlur);
+    const handleBlur = (event: Event) => {
+      if (cancelled.current) {
+        onBlur?.();
+        return;
+      }
+      inputProps.onBlur(event as Pick<Event, "target">);
+      onBlur?.();
+    };
+    const handleFocus = () => {
+      cancelled.current = false;
+    };
+    input.addEventListener("blur", handleBlur);
+    input.addEventListener("focus", handleFocus);
     return () => {
-      input.removeEventListener("blur", onBlur);
+      input.removeEventListener("blur", handleBlur);
+      input.removeEventListener("focus", handleFocus);
     };
   });
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Escape" && onEscapeKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      cancelled.current = true;
+      const input = event.currentTarget;
+      onEscapeKey();
+      input.blur();
+      return;
+    }
+    Events.onEnter((e: React.KeyboardEvent<HTMLInputElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      // WebKit skips blur when the focused input is removed.
+      e.currentTarget.blur();
+      onEnterKey?.();
+    })(event);
+  };
 
   return (
     <Input
@@ -57,14 +94,11 @@ export const NameCellInput: React.FC<Props> = ({
       onChange={inputProps.onChange}
       ref={ref}
       placeholder={placeholder}
-      className="shadow-none! hover:shadow-none focus:shadow-none focus-visible:shadow-none"
-      onKeyDown={Events.onEnter((e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        // WebKit skips blur when the focused input is removed.
-        e.currentTarget.blur();
-        onEnterKey?.();
-      })}
+      className={cn(
+        "shadow-none! hover:shadow-none focus:shadow-none focus-visible:shadow-none",
+        className,
+      )}
+      onKeyDown={handleKeyDown}
       {...props}
     />
   );
@@ -119,20 +153,32 @@ function useCellNameInput(value: string, onChange: (newName: string) => void) {
   const [internalValue, setInternalValue] = useState(value);
   const [focusing, setFocusing] = useState(false);
 
-  const commit = (newValue: string) => {
-    // No change
-    if (newValue === value) {
+  useEffect(() => {
+    if (!focusing) {
+      setInternalValue(value);
+    }
+  }, [value, focusing]);
+
+  const commit = (rawValue: string) => {
+    if (!rawValue.trim()) {
+      setInternalValue(value);
       return;
     }
 
-    // Empty
-    if (!newValue || isInternalCellName(newValue)) {
+    const newValue = normalizeName(rawValue);
+    if (newValue === value) {
+      setInternalValue(value);
+      return;
+    }
+
+    if (isInternalCellName(newValue)) {
+      setInternalValue(newValue);
       onChange(newValue);
       return;
     }
 
-    // Get unique name
     const validName = getValidName(newValue, getCellNames());
+    setInternalValue(validName);
     onChange(validName);
   };
 
@@ -146,11 +192,16 @@ function useCellNameInput(value: string, onChange: (newName: string) => void) {
     },
     onBlur: (evt: Pick<Event, "target">) => {
       if (evt.target instanceof HTMLInputElement) {
-        const newValue = evt.target.value;
-        commit(normalizeName(newValue));
+        commit(evt.target.value);
+        setFocusing(false);
       } else if (evt.target instanceof HTMLSpanElement) {
-        const newValue = evt.target.innerText.trim();
-        commit(normalizeName(newValue));
+        const rawValue = evt.target.innerText.trim();
+        if (!rawValue) {
+          evt.target.innerText = isInternalCellName(value) ? "" : value;
+          setInternalValue(value);
+        } else {
+          commit(rawValue);
+        }
 
         // Scroll to the left after committing to make sure showing the start of the cell name
         evt.target.scrollLeft = 0;

@@ -189,7 +189,6 @@ export function useCellClipboard() {
                   ? { before: currentCellId }
                   : { after: currentCellId }),
                 code: cell.code,
-                name: cell.name,
                 config,
               });
             }

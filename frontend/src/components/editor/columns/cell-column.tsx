@@ -66,6 +66,8 @@ export const Column = memo((props: Props) => {
         data-testid="cell-column"
         className={cn(
           "flex flex-col gap-(--notebook-cell-gap)",
+          // Room for the position and name label left of the cells.
+          !props.presenting && "pl-20 sm:pl-5 md:pl-2 lg:pl-0",
           zeroGapWhenPresenting,
         )}
       >
@@ -123,7 +125,7 @@ const ResizableComponent = ({
           // which overflows narrow screens.
           presenting
             ? "w-(--content-width)"
-            : "min-h-[100px] px-11 pt-3 pb-6 min-w-[500px]",
+            : "min-h-[100px] pl-32 pr-16 pt-3 pb-6 min-w-[500px]",
         )}
         style={presenting ? undefined : style}
       >

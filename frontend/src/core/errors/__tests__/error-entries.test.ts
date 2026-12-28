@@ -6,6 +6,7 @@ import { MockExecutions } from "@/__mocks__/executions";
 import { MockNotebook } from "@/__mocks__/notebook";
 import { cellId } from "@/__tests__/branded";
 import { notebookAtom } from "@/core/cells/cells";
+import { SETUP_CELL_ID } from "@/core/cells/ids";
 import {
   cell,
   document as documentOf,
@@ -22,6 +23,7 @@ describe("formatCellError", () => {
     const entry: CellErrorEntry = {
       cellId: cellId("cell-1"),
       cellName: "Cell 1",
+      cellLabel: "cell-0 (Cell 1)",
       cellCode: "password = 'private'",
       errorData: [],
       tracebackHtml:
@@ -30,7 +32,7 @@ describe("formatCellError", () => {
 
     const text = formatCellError(entry);
 
-    expect(text).toContain("Cell 1");
+    expect(text).toContain("cell-0 (Cell 1)");
     expect(text).toContain("ValueError: bad value");
     expect(text).not.toContain("password");
     expect(text).not.toContain("<span");
@@ -63,6 +65,43 @@ describe("getCellErrorEntries", () => {
     );
 
     expect(getCellErrorEntries(store)[0]?.cellCode).toBe("1 / 0");
+  });
+
+  it("keeps the old AI name while supplying shared display labels", () => {
+    const store = createStore();
+    const ordinaryIds = Array.from({ length: 25 }, (_, index) =>
+      cellId(`c${index}`),
+    );
+    MockNotebook.withErrors(store, [
+      {
+        cellId: SETUP_CELL_ID,
+        cellName: "setup",
+        error: { kind: "exception", name: "ValueError", message: "bad" },
+      },
+      ...ordinaryIds.map((id, index) => ({
+        cellId: id,
+        cellName:
+          index === 0 ? "_" : index === 24 ? "kxmfpa" : `plain_${index}`,
+        error: { kind: "exception", name: "ValueError", message: "bad" },
+      })),
+    ]);
+
+    const entries = getCellErrorEntries(store);
+    expect(entries[0]).toMatchObject({
+      cellId: SETUP_CELL_ID,
+      cellName: "setup",
+      cellLabel: "cell-0 (setup)",
+    });
+    expect(entries[1]).toMatchObject({
+      cellId: ordinaryIds[0],
+      cellName: "cell-1",
+      cellLabel: "cell-1",
+    });
+    expect(entries[25]).toMatchObject({
+      cellId: ordinaryIds[24],
+      cellName: "kxmfpa",
+      cellLabel: "cell-25 (kxmfpa)",
+    });
   });
 
   it("falls back to the cell's current source once an edit is confirmed", () => {

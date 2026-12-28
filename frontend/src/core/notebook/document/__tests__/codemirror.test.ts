@@ -76,6 +76,7 @@ function languages(id: CellId) {
       moveToNextCell: vi.fn(),
       addSetupCell: vi.fn(),
       deleteCells: vi.fn(),
+      assignNamesToUnnamedCells: vi.fn(),
       undoDeleteCell: vi.fn(),
       focusCell: vi.fn(),
       focusTopCell: vi.fn(),

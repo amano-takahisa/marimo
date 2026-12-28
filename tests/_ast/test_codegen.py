@@ -23,6 +23,7 @@ from marimo._ast.app import App, InternalApp
 from marimo._ast.app_config import _AppConfig
 from marimo._ast.cell import CellConfig
 from marimo._ast.names import SETUP_CELL_NAME, is_internal_cell_name
+from marimo._ast.parse import parse_notebook
 from marimo._schemas.notebook import NotebookV1
 from tests.performance import isolated_caches
 
@@ -2625,3 +2626,190 @@ def test_comment_only_setup_with_line_separator() -> None:
     comment = "# before\u2028after"
     source = wrap_generate_filecontents([comment], [SETUP_CELL_NAME])
     assert f"with app.setup:\n    {comment}\n    pass\n" in source
+
+
+def _run_generated(
+    tmp_path: Path, filename: str, codes: list[str], names: list[str]
+) -> tuple[str, list[str], list[str], dict[str, Any]]:
+    source = wrap_generate_filecontents(list(codes), list(names))
+    path = tmp_path / filename
+    path.write_text(source, encoding="utf-8")
+    app = load.load_app(str(path))
+    assert app is not None
+    _, defs = app.run()
+    return (
+        source,
+        list(app._cell_manager.names()),
+        list(app._cell_manager.codes()),
+        defs,
+    )
+
+
+class TestNamedCells:
+    @staticmethod
+    def test_bulk_names_and_manual_rename_preserve_code_and_results(
+        tmp_path: Path,
+    ) -> None:
+        codes = [
+            "import marimo as mo",
+            "x = 1",
+            "y = x + 1",
+            "z = y * 2",
+        ]
+        base_source = wrap_generate_filecontents(
+            list(codes), ["setup", "manual", "_", "_"]
+        )
+        base = parse_notebook(base_source)
+        assert base is not None
+        assert [(cell.name, cell.code) for cell in base.cells] == [
+            ("setup", "import marimo as mo"),
+            ("manual", "x = 1"),
+            ("_", "y = x + 1"),
+            ("_", "z = y * 2"),
+        ]
+
+        named_source, names, saved_codes, defs = _run_generated(
+            tmp_path,
+            "named.py",
+            codes,
+            ["setup", "manual", "kxmfpa", "qazwsx"],
+        )
+        assert "def kxmfpa(" in named_source
+        assert "def qazwsx(" in named_source
+        assert names == ["setup", "manual", "kxmfpa", "qazwsx"]
+        assert saved_codes == codes
+        assert (defs["x"], defs["y"], defs["z"]) == (1, 2, 4)
+        named = parse_notebook(named_source)
+        assert named is not None
+        compiled = {
+            cell.name: compile_cell(cell.code)
+            for cell in named.cells
+            if cell.name != "setup"
+        }
+        assert compiled["kxmfpa"].defs == {"y"}
+        assert compiled["kxmfpa"].refs == {"x"}
+        assert compiled["qazwsx"].defs == {"z"}
+        assert compiled["qazwsx"].refs == {"y"}
+
+        renamed_source, renamed_names, renamed_codes, renamed_defs = (
+            _run_generated(
+                tmp_path,
+                "renamed.py",
+                codes,
+                ["setup", "renamed", "kxmfpa", "qazwsx"],
+            )
+        )
+        assert "def renamed(" in renamed_source
+        assert "def manual(" not in renamed_source
+        assert renamed_names == ["setup", "renamed", "kxmfpa", "qazwsx"]
+        assert renamed_codes == codes
+        assert (
+            renamed_defs["x"],
+            renamed_defs["y"],
+            renamed_defs["z"],
+        ) == (1, 2, 4)
+
+    @staticmethod
+    def test_reorder_and_new_cell_preserve_existing_code_and_results(
+        tmp_path: Path,
+    ) -> None:
+        codes = [
+            "import marimo as mo",
+            "z = y * 2",
+            "x = 1",
+            "y = x + 1",
+        ]
+        names = ["setup", "qazwsx", "manual", "kxmfpa"]
+        source, saved_names, saved_codes, defs = _run_generated(
+            tmp_path, "reordered.py", codes, names
+        )
+        assert "def qazwsx(" in source
+        assert "def manual(" in source
+        assert "def kxmfpa(" in source
+        assert saved_names == names
+        assert saved_codes == codes
+        assert (defs["x"], defs["y"], defs["z"]) == (1, 2, 4)
+
+        created_codes = [*codes, "w = z + 1"]
+        created_names = [*names, "newone"]
+        _, new_names, new_codes, new_defs = _run_generated(
+            tmp_path, "created.py", created_codes, created_names
+        )
+        assert new_names == created_names
+        assert new_codes == created_codes
+        assert (
+            new_defs["x"],
+            new_defs["y"],
+            new_defs["z"],
+            new_defs["w"],
+        ) == (1, 2, 4, 5)
+
+    @staticmethod
+    def test_existing_setup_manual_unnamed_and_toplevel_survive_save(
+        tmp_path: Path,
+    ) -> None:
+        source = dedent(
+            """\
+            import marimo
+
+            __generated_with = "0.0.0"
+            app = marimo.App()
+
+            with app.setup:
+                import marimo as mo
+
+
+            @app.cell
+            def manual():
+                x = 1
+                return (x,)
+
+
+            @app.function
+            def helper():
+                return 2
+
+
+            @app.cell
+            def _():
+                value = helper()
+                return (value,)
+
+
+            if __name__ == "__main__":
+                app.run()
+            """
+        )
+        path = tmp_path / "existing.py"
+        path.write_text(source, encoding="utf-8")
+        app = load.load_app(str(path))
+        assert app is not None
+        names = list(app._cell_manager.names())
+        codes = list(app._cell_manager.codes())
+        assert names == ["setup", "manual", "*helper", "_"]
+
+        saved = wrap_generate_filecontents(list(codes), list(names))
+        assert "with app.setup:\n    import marimo as mo" in saved
+        assert "@app.function\ndef helper():\n    return 2" in saved
+        assert "@app.cell\ndef manual():" in saved
+        assert "@app.cell\ndef _():" in saved
+        saved_notebook = parse_notebook(saved)
+        assert saved_notebook is not None
+        assert [cell.name for cell in saved_notebook.cells] == [
+            "setup",
+            "manual",
+            "helper",
+            "_",
+        ]
+        assert [cell.code for cell in saved_notebook.cells] == codes
+
+        reloaded_path = tmp_path / "reloaded.py"
+        reloaded_path.write_text(saved, encoding="utf-8")
+        reloaded = load.load_app(str(reloaded_path))
+        assert reloaded is not None
+        assert list(reloaded._cell_manager.names()) == names
+        assert list(reloaded._cell_manager.codes()) == codes
+        _, defs = reloaded.run()
+        assert defs["x"] == 1
+        assert defs["value"] == 2
+        assert list(reloaded._cell_manager.names()) == names

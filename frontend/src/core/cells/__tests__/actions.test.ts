@@ -1,12 +1,13 @@
 /* Copyright 2026 Marimo. All rights reserved. */
 
 import type * as Protocol from "@marimo-team/client/protocol";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { cellId } from "@/__tests__/branded";
 import { createStore } from "jotai";
 import { cell, CONFIG } from "@/core/notebook/document/__tests__/fixtures";
 import {
   addSetupCellAtom,
+  assignNamesToUnnamedCellsAtom,
   collapseAllCellsAtom,
   collapseCellAtom,
   createCellAtom,
@@ -15,6 +16,7 @@ import {
   expandCellAtom,
   focusCellAtom,
   moveToNextCellAtom,
+  setCellCodeAtom,
   showCellIfHiddenAtom,
   splitCellAtom,
   undoDeleteCellAtom,
@@ -26,6 +28,7 @@ import {
   cellHandleAtom,
   exportedForTesting,
   notebookAtom,
+  undoLabelAtom,
 } from "../cells";
 import {
   hideShownCodeAtom,
@@ -55,6 +58,16 @@ afterEach(() => {
 
 const setup = (cells?: Record<string, Protocol.CellOutput | null>) =>
   setupNotebook(stops, cells);
+
+/** Draw characters from `chars`, six random digits per generated name. */
+function randomFrom(chars: string): () => number {
+  let index = 0;
+  return () => {
+    const char = chars[index % chars.length];
+    index += 1;
+    return (char.charCodeAt(0) - 97 + 0.5) / 26;
+  };
+}
 
 describe("createCellAtom", () => {
   it("creates a cell after another and focuses it once it mounts", () => {
@@ -158,6 +171,98 @@ describe("createCellAtom", () => {
     expect(order()).toEqual([c1, c2]);
   });
 
+  it("auto-names ordinary cells, redrawing past manual names", () => {
+    const { store, cellIn } = setup({
+      c3: cell("c3", "z = 3", { name: "abcdef" }),
+    });
+    const random = vi
+      .spyOn(Math, "random")
+      .mockImplementation(randomFrom("abcdefghijkl"));
+    onTestFinished(() => random.mockRestore());
+
+    const id = store.set(createCellAtom, {
+      id: cellId("new"),
+      after: c1,
+      code: "x = 1",
+      focus: false,
+    });
+
+    expect(cellIn(id as string)?.name).toBe("ghijkl");
+    expect(cellIn(c3)?.name).toBe("abcdef");
+    expect(cellIn(c1)?.name).toBe("_");
+  });
+
+  it("auto-names new cells only, redrawing past reserved words", () => {
+    const { store, cellIn } = setup();
+    const random = vi
+      .spyOn(Math, "random")
+      .mockImplementation(randomFrom("lambdakxmfpa"));
+    onTestFinished(() => random.mockRestore());
+
+    const id = store.set(createCellAtom, {
+      id: cellId("new"),
+      after: c1,
+      code: "x = 1",
+      focus: false,
+    });
+
+    expect(cellIn(id as string)?.name).toBe("kxmfpa");
+    expect(cellIn(c1)?.name).toBe("_");
+  });
+
+  it("keeps explicit and setup names", () => {
+    const { store, cellIn } = setup();
+    const random = vi.spyOn(Math, "random");
+    onTestFinished(() => random.mockRestore());
+
+    const explicit = store.set(createCellAtom, {
+      id: cellId("new"),
+      after: c1,
+      code: "x = 1",
+      name: "manual",
+      focus: false,
+    });
+    store.set(addSetupCellAtom, { code: "import marimo as mo" });
+
+    expect(cellIn(explicit as string)?.name).toBe("manual");
+    expect(cellIn(SETUP_CELL_ID)?.name).toBe("setup");
+    expect(random).not.toHaveBeenCalled();
+  });
+
+  it("gives cells created in one batch distinct names", () => {
+    const { store, cellIn } = setup();
+    const random = vi
+      .spyOn(Math, "random")
+      .mockImplementation(randomFrom("abcdefabcdefghijkl"));
+    onTestFinished(() => random.mockRestore());
+
+    const first = store.set(createCellAtom, {
+      id: cellId("new1"),
+      after: c1,
+      code: "x = 1",
+      focus: false,
+    });
+    const second = store.set(createCellAtom, {
+      id: cellId("new2"),
+      after: c1,
+      code: "y = 2",
+      focus: false,
+    });
+
+    expect(cellIn(first as string)?.name).toBe("abcdef");
+    expect(cellIn(second as string)?.name).toBe("ghijkl");
+  });
+
+  it("keeps a cell's name when it moves", () => {
+    const { store, cellIn } = setup({
+      c3: cell("c3", "z = 3", { name: "manual" }),
+    });
+
+    store.set(moveCellAtom, { cellId: c3, before: true });
+
+    expect(cellIn(c3)?.name).toBe("manual");
+  });
+
   it("refuses without a document", () => {
     const store = createStore();
     store.set(notebookAtom, exportedForTesting.initialNotebookState());
@@ -197,6 +302,105 @@ describe("splitCellAtom", () => {
     const { store, order } = setup();
     expect(store.set(splitCellAtom, { cellId: c1 })).toBeNull();
     expect(order()).toEqual([c1, c2]);
+  });
+
+  it("gives the split cell a fresh name and keeps the source name", () => {
+    const { store, cellIn, mountEditor } = setup({
+      c1: cell("c1", "line1\nline2", { name: "manual" }),
+    });
+    const view = mountEditor(c1);
+    view.dispatch({ selection: { anchor: 5 } });
+
+    const id = store.set(splitCellAtom, { cellId: c1 }) as CellId;
+
+    expect(cellIn(c1)?.name).toBe("manual");
+    const name = cellIn(id)?.name ?? "";
+    expect(name).toMatch(/^[a-z]{6}$/);
+    expect(name).not.toBe("manual");
+  });
+});
+
+describe("assignNamesToUnnamedCellsAtom", () => {
+  const c4 = cellId("c4");
+  const c5 = cellId("c5");
+
+  function setupBulk() {
+    return setup({
+      [SETUP_CELL_ID]: cell(SETUP_CELL_ID, "import marimo as mo", {
+        name: "setup",
+      }),
+      c1: cell("c1", "x = 1", { name: "_" }),
+      c2: cell("c2", "y = 2", { name: "manual" }),
+      c3: cell("c3", "z = 3", { name: "__" }),
+      c4: cell("c4", "w = 4", { name: "abcdef" }),
+      c5: cell("c5", "v = 5", { name: "__manual" }),
+    });
+  }
+
+  it("names only ordinary unnamed cells, redrawing document, keyword, and batch collisions", () => {
+    const { store, cellIn, notebook } = setupBulk();
+    const random = vi
+      .spyOn(Math, "random")
+      .mockImplementation(randomFrom("lambdaabcdefghijklghijklmnopqr"));
+    onTestFinished(() => random.mockRestore());
+
+    store.set(assignNamesToUnnamedCellsAtom);
+
+    expect(cellIn(SETUP_CELL_ID)?.name).toBe("setup");
+    expect(cellIn(c2)?.name).toBe("manual");
+    expect(cellIn(c4)?.name).toBe("abcdef");
+    expect(cellIn(c5)?.name).toBe("__manual");
+    expect(cellIn(c1)?.name).toBe("ghijkl");
+    expect(cellIn(c3)?.name).toBe("mnopqr");
+    expect(notebook().history).toEqual([
+      {
+        type: "rename",
+        cells: [
+          { cellId: c1, from: "_", to: "ghijkl" },
+          { cellId: c3, from: "__", to: "mnopqr" },
+        ],
+      },
+    ]);
+  });
+
+  it("is idempotent and undoes every assigned name in one operation", () => {
+    const { store, cellIn, notebook, model } = setupBulk();
+    const random = vi
+      .spyOn(Math, "random")
+      .mockImplementation(randomFrom("kxmfpaqazwsx"));
+    onTestFinished(() => random.mockRestore());
+
+    expect(store.set(assignNamesToUnnamedCellsAtom)).toBe(true);
+    expect(cellIn(c1)?.name).toBe("kxmfpa");
+    expect(cellIn(c3)?.name).toBe("qazwsx");
+    expect(random).toHaveBeenCalledTimes(12);
+    expect(store.get(undoLabelAtom)).toBe("Undo cell naming");
+    const afterFirst = store.get(model.documentAtom);
+
+    random.mockClear();
+    expect(store.set(assignNamesToUnnamedCellsAtom)).toBe(false);
+    expect(store.get(model.documentAtom)).toBe(afterFirst);
+    expect(notebook().history).toHaveLength(1);
+    expect(random).not.toHaveBeenCalled();
+
+    store.set(undoDeleteCellAtom);
+    expect(cellIn(c1)?.name).toBe("_");
+    expect(cellIn(c3)?.name).toBe("__");
+    expect(cellIn(SETUP_CELL_ID)?.name).toBe("setup");
+    expect(cellIn(c4)?.name).toBe("abcdef");
+    expect(notebook().history).toEqual([]);
+  });
+
+  it("does not name existing cells on load or code edits", () => {
+    const { store, cellIn } = setup({
+      c1: cell("c1", "x = 1", { name: "_" }),
+      c2: cell("c2", "y = 2", { name: "__" }),
+    });
+
+    store.set(setCellCodeAtom, { cellId: c1, code: "x = 2" });
+
+    expect(cellIn(c1)?.name).toBe("_");
+    expect(cellIn(c2)?.name).toBe("__");
   });
 });
 
@@ -477,6 +681,29 @@ describe("undoDeleteCellAtom", () => {
     store.set(undoDeleteCellAtom);
 
     expect(order()).toEqual([c1, c2]);
+  });
+
+  it("restores an auto-named deleted cell with its original name", () => {
+    const { store, cellIn } = setup();
+    const random = vi
+      .spyOn(Math, "random")
+      .mockImplementation(randomFrom("abcdef"));
+    onTestFinished(() => random.mockRestore());
+
+    const id = store.set(createCellAtom, {
+      id: cellId("new"),
+      after: c1,
+      code: "x = 1",
+      focus: false,
+    }) as CellId;
+    expect(cellIn(id)?.name).toBe("abcdef");
+    const draws = random.mock.calls.length;
+
+    store.set(deleteCellsAtom, { cellIds: [id] });
+    store.set(undoDeleteCellAtom);
+
+    expect(cellIn(id)?.name).toBe("abcdef");
+    expect(random).toHaveBeenCalledTimes(draws);
   });
 });
 

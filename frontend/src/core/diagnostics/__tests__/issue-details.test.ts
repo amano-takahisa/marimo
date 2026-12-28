@@ -102,6 +102,7 @@ describe("formatErrorsSection", () => {
       {
         cellId: cellId("cell-1"),
         cellName: "Cell 1",
+        cellLabel: "cell-0 (Cell 1)",
         cellCode: "password = 'private'",
         errorData: [],
         tracebackHtml:
@@ -111,6 +112,7 @@ describe("formatErrorsSection", () => {
     const markdown = formatErrorsSection(errors);
     expect(markdown).toContain("<summary>Errors</summary>");
     expect(markdown).toContain("```text\n");
+    expect(markdown).toContain("cell-0 (Cell 1)");
     expect(markdown).toContain("ValueError: bad value");
     expect(markdown).not.toContain("password");
   });

@@ -48,6 +48,7 @@ import {
   notebookAtom,
   notebookReducer,
   releaseCellAtoms,
+  type UndoRenameEntry,
 } from "./cells";
 import { resolveColumns } from "./columns";
 import { consoleExecution } from "./execution-console";
@@ -68,6 +69,7 @@ import {
   foldsHiding,
   layoutAtom,
 } from "./layout";
+import { generateCellNames, isInternalCellName } from "./names";
 import {
   focusAndScrollCellIntoView,
   scrollToBottom,
@@ -84,6 +86,7 @@ export interface CreateCellOptions {
   /** The id to create with, for callers that refer to the cell before it exists. */
   id?: CellId;
   code?: string;
+  /** The name to use. Ordinary cells get a generated name when omitted. */
   name?: string;
   /** The cell's config. Its column follows from the placement. */
   config?: Partial<Omit<CellConfig, "column">>;
@@ -102,6 +105,10 @@ function hasCellWithCode(document: EditableDocument, code: string): boolean {
     }
   }
   return false;
+}
+
+function existingCellNames(document: EditableDocument): string[] {
+  return [...document.cells.values()].map((cell) => cell.name);
 }
 
 /** Create a cell. Returns its id, or null when it was skipped. */
@@ -148,9 +155,17 @@ export const createCellAtom = atom(
       }
     }
     const id = options.id ?? CellId.create();
+    let name = options.name;
+    if (name === undefined) {
+      if (id === SETUP_CELL_ID) {
+        name = SETUP_CELL_ID;
+      } else if (id !== SCRATCH_CELL_ID) {
+        name = generateCellNames(existingCellNames(document), 1)[0];
+      }
+    }
     const config = { ...options.config, column };
     set(modelOf(get).editAtom, (tx) => {
-      tx.createCell({ id, code, name: options.name, config }, placement);
+      tx.createCell({ id, code, name, config }, placement);
       // Only a column's first cell carries its index, as the file is written.
       if (column !== null && options.before) {
         tx.updateConfig(options.before, { column: null });
@@ -203,9 +218,10 @@ export const splitCellAtom = atom(
       view.dispatch(update);
     }
     const id = CellId.create();
+    const name = generateCellNames(existingCellNames(documentOf(get)), 1)[0];
     set(modelOf(get).editAtom, (tx) => {
       tx.setCode(cellId, beforeCursorCode);
-      tx.createCell({ id, code: afterCursorCode }, { after: cellId });
+      tx.createCell({ id, code: afterCursorCode, name }, { after: cellId });
     });
     clearOutput(get, set, cellId);
     focusWhenMounted(set, id);
@@ -496,6 +512,48 @@ export const addOrAppendSetupCellAtom = atom(
 );
 
 /**
+ * Name every ordinary unnamed cell in one edit, keeping it undoable as one
+ * operation. Returns whether any cell was renamed.
+ */
+export const assignNamesToUnnamedCellsAtom = atom(null, (get, set): boolean => {
+  const document = documentOf(get);
+  const unnamed = document.order.flatMap((cellId) => {
+    const cell = document.cells.get(cellId);
+    if (
+      cell === undefined ||
+      cell.id === SETUP_CELL_ID ||
+      cell.id === SCRATCH_CELL_ID ||
+      !isInternalCellName(cell.name)
+    ) {
+      return [];
+    }
+    return [cell];
+  });
+  if (unnamed.length === 0) {
+    return false;
+  }
+  const generated = generateCellNames(
+    existingCellNames(document),
+    unnamed.length,
+  );
+  const cells: UndoRenameEntry["cells"] = unnamed.map((cell, index) => ({
+    cellId: cell.id,
+    from: cell.name,
+    to: generated[index],
+  }));
+  set(modelOf(get).editAtom, (tx) => {
+    for (const { cellId, to } of cells) {
+      tx.setName(cellId, to);
+    }
+  });
+  set(notebookAtom, (state) => ({
+    ...state,
+    history: [...state.history, { type: "rename", cells }],
+  }));
+  return true;
+});
+
+/**
  * Delete cells, keeping them in the history for undo. The notebook keeps at
  * least one cell. Returns false when nothing was deleted.
  */
@@ -603,7 +661,7 @@ export const deleteCellsAtom = atom(
   },
 );
 
-/** Undo the last deletion or move. */
+/** Undo the last deletion, move, or name assignment. */
 export const undoDeleteCellAtom = atom(null, (get, set): void => {
   const last = get(notebookAtom).history.at(-1);
   if (last === undefined) {
@@ -620,6 +678,20 @@ export const undoDeleteCellAtom = atom(null, (get, set): void => {
   }
   const model = modelOf(get);
   const before = documentOf(get);
+  if (last.type === "rename") {
+    set(model.editAtom, (tx) => {
+      for (const { cellId, from, to } of last.cells) {
+        if (before.cells.get(cellId)?.name === to) {
+          tx.setName(cellId, from);
+        }
+      }
+    });
+    set(notebookAtom, (state) => ({
+      ...state,
+      history: state.history.slice(0, -1),
+    }));
+    return;
+  }
   set(model.editAtom, (tx) => {
     // Each cell anchors to the one before it, restored just before it. An
     // anchor another client has removed since falls back to the end.
@@ -673,6 +745,7 @@ function bindCellActions(store: JotaiStore) {
     addSetupCell: bind(addSetupCellAtom),
     addOrAppendSetupCell: bind(addOrAppendSetupCellAtom),
     deleteCells: bind(deleteCellsAtom),
+    assignNamesToUnnamedCells: bind(assignNamesToUnnamedCellsAtom),
     undoDeleteCell: bind(undoDeleteCellAtom),
     focusCell: bind(focusCellAtom),
     focusTopCell: bind(focusTopCellAtom),
