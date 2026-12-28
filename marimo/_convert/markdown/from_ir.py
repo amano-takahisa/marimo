@@ -24,6 +24,8 @@ from marimo._types.ids import CellId_t
 from marimo._version import __version__
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from marimo._ast.cell import CellImpl
     from marimo._ast.visitor import Language
 
@@ -32,16 +34,21 @@ def convert_from_ir_to_markdown(
     notebook: NotebookSerializationV1,
     filename: str | None = None,
     flavor: MarkdownFlavor | MarkdownFlavorName | None = None,
+    *,
+    cell_outputs: Mapping[int, str] | None = None,
 ) -> str:
     filename = filename or notebook.filename or "notebook.md"
     markdown_flavor = normalize_markdown_flavor(flavor, filename=filename)
-    document = _notebook_to_markdown_export_document(notebook, filename)
+    document = _notebook_to_markdown_export_document(
+        notebook, filename, cell_outputs or {}
+    )
     return markdown_flavor.render_document(document)
 
 
 def _notebook_to_markdown_export_document(
     notebook: NotebookSerializationV1,
     filename: str,
+    cell_outputs: Mapping[int, str],
 ) -> MarkdownExportDocument:
     from marimo._ast.app_config import _AppConfig
     from marimo._ast.compiler import compile_cell
@@ -98,7 +105,7 @@ def _notebook_to_markdown_export_document(
         blocks=[],
     )
 
-    for cell in notebook.cells:
+    for index, cell in enumerate(notebook.cells):
         code = cell.code
         # Config values are opt in, so only include if they are set.
         attributes = cell.options.copy()
@@ -170,6 +177,7 @@ def _notebook_to_markdown_export_document(
                 source=code,
                 language=language,
                 options=attributes,
+                output=cell_outputs.get(index, ""),
             )
         )
 

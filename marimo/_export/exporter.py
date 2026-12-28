@@ -25,10 +25,10 @@ from marimo._convert.common.filename import (
     get_download_filename,
     get_filename,
 )
-from marimo._convert.converters import MarimoConvert
 from marimo._convert.ipynb.from_ir import (
     convert_from_ir_to_ipynb,
 )
+from marimo._convert.markdown import convert_from_ir_to_markdown
 from marimo._convert.markdown.flavor import (
     markdown_output_filename,
     normalize_markdown_flavor,
@@ -105,9 +105,11 @@ def export_markdown(request: MarkdownExportRequest) -> ExportResult:
         filename=export_filename or "notebook.md",
     )
     return ExportResult(
-        contents=MarimoConvert.from_ir(request.notebook).to_markdown(
+        contents=convert_from_ir_to_markdown(
+            request.notebook,
             filename=source_filename,
             flavor=flavor,
+            cell_outputs=request.cell_outputs,
         ),
         download_filename=markdown_output_filename(export_filename, flavor),
         did_error=False,

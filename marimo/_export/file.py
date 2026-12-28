@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import sys
 from dataclasses import replace
@@ -129,12 +130,75 @@ def export_script(request: ScriptFileExportRequest) -> ExportResult:
 
 
 def export_markdown(request: MarkdownFileExportRequest) -> ExportResult:
+    notebook = _as_ir(request.path)
     return render_markdown(
         MarkdownExportRequest(
-            notebook=_as_ir(request.path),
+            notebook=notebook,
             options=request.options,
+            cell_outputs=(
+                _cached_markdown_outputs(request, notebook)
+                if request.include_outputs
+                else None
+            ),
         )
     )
+
+
+def _cached_markdown_outputs(
+    request: MarkdownFileExportRequest,
+    notebook: NotebookSerialization,
+) -> dict[int, str]:
+    from marimo._convert.markdown.output_formatter import format_cell_outputs
+    from marimo._schemas.session import NotebookSessionV1
+    from marimo._session.state.serialize import get_session_cache_file
+    from marimo._utils.code import hash_code
+
+    cache_path = get_session_cache_file(Path(request.path.absolute_name))
+    try:
+        session: NotebookSessionV1 = json.loads(
+            cache_path.read_text(encoding="utf-8")
+        )
+        cached_cells = {
+            cell["code_hash"]: cell
+            for cell in session["cells"]
+            if cell["code_hash"]
+        }
+    except FileNotFoundError:
+        LOGGER.warning(
+            "No session cache found at %s. Run the notebook first.",
+            cache_path,
+        )
+        return {}
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        LOGGER.warning("Failed to load session cache: %s", error)
+        return {}
+
+    filename = request.options.filename
+    output_dir = Path(filename).parent if filename is not None else None
+    cell_outputs = {}
+    for index, cell in enumerate(notebook.cells):
+        code_hash = hash_code(cell.code)
+        cached = cached_cells.get(code_hash)
+        if cached is None:
+            continue
+
+        formatted = format_cell_outputs(
+            outputs=cached.get("outputs", []),
+            console=cached.get("console", []),
+            cell_index=index,
+            code_hash=code_hash,
+            output_dir=output_dir,
+            notebook_name=request.path.short_name,
+        )
+        if formatted.markdown:
+            cell_outputs[index] = formatted.markdown
+        if output_dir is not None:
+            for external_file in formatted.external_files:
+                destination = output_dir / external_file.relative_path
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes(external_file.content)
+
+    return cell_outputs
 
 
 async def export_ipynb(

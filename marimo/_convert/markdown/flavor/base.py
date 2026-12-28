@@ -61,6 +61,7 @@ class CodeCellBlock:
     source: str
     language: str
     options: dict[str, str]
+    output: str = ""
 
 
 MarkdownExportBlock = MarkdownCellBlock | CodeCellBlock
@@ -141,6 +142,9 @@ class MarkdownFlavor(ABC):
                 previous_was_markdown = False
 
                 yield self.render_code_cell(block)
+                if block.output:
+                    yield ""
+                    yield block.output
 
         return "\n".join(
             [
