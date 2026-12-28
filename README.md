@@ -35,6 +35,67 @@
   <a href="https://github.com/marimo-team/marimo/blob/main/LICENSE"><img src="https://img.shields.io/pypi/l/marimo"/></a>
 </p>
 
+---
+
+## Using This Fork
+
+The `personal` branch shows zero-based cell numbers (`cell-0`, `cell-1`, …)
+on the left side of notebook cells in the editor.
+
+Clone and build the fork with [Pixi](https://pixi.sh/):
+
+```bash
+git clone --branch personal https://github.com/amano-takahisa/marimo.git
+cd marimo
+pixi shell
+pnpm install --frozen-lockfile
+make fe && make py
+```
+
+In your project's `pixi.toml`, point the dependency at the checkout:
+
+```toml
+[pypi-dependencies]
+marimo = { path = "/path/to/amano-takahisa/marimo", editable = true }
+```
+
+Rebuild frontend assets with `make fe` after frontend changes. To pin the fork
+to a tested revision, check out that commit in the local dependency directory
+and build it there.
+
+### Developing the fork
+
+With Nix flakes enabled, run these commands from the repository root:
+
+```bash
+nix develop
+pnpm install --frozen-lockfile
+uv sync --group test
+make fe
+make dev
+```
+
+The shell provides Node.js 24, the pnpm version in `package.json`, Python
+3.13, uv, Pixi, GNU Make, Git, and pre-commit. Project dependencies stay in
+`node_modules` and `.venv`. To run a single command from outside the shell,
+use `nix develop -c make fe-typecheck`.
+
+Branch fork features from `main` and merge them into `personal`.
+To update the fork, merge a reviewed upstream revision into `main`, then
+merge `main` into `personal`:
+
+```bash
+git fetch upstream
+git switch main
+git merge upstream/main
+git switch personal
+git merge main
+```
+
+Build and test after merging.
+
+---
+
 **marimo** is a reactive Python notebook: run a cell or interact with a UI
 element, and marimo automatically runs dependent cells (or <a href="#expensive-notebooks">marks them as stale</a>), keeping code and outputs
 consistent. marimo notebooks are stored as pure Python (with first-class SQL support), executable as scripts,
