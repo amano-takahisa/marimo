@@ -1451,14 +1451,14 @@ class TestPydanticAI:
             mock_adapter.load_messages.return_value = []
 
             # Mock the agent's run_stream as an async context manager
-            async def mock_stream_text(delta=True):  # noqa: ARG001
+            async def mock_stream_text(delta=True):  # ruff: ignore[unused-function-parameter]
                 yield "Hello"
                 yield " World"
 
             mock_result = MagicMock()
             mock_result.stream_text = mock_stream_text
 
-            async def mock_aenter(self: Any):  # noqa: ARG001
+            async def mock_aenter(self: Any):  # ruff: ignore[unused-function-parameter]
                 return mock_result
 
             async def mock_aexit(self: Any, *args: Any):

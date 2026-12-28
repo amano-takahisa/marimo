@@ -33,7 +33,7 @@ class PythonTypeToOpenAPI:
         self.name_overrides = name_overrides
         self.camel_case = camel_case
         self.optional_name_overrides = {
-            Optional[arg]: name  # noqa: UP045 - runtime type construction
+            Optional[arg]: name  # ruff: ignore[non-pep604-annotation-optional] - runtime type construction
             for arg, name in name_overrides.items()
         }
 
